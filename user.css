@@ -1,0 +1,1296 @@
+@import url("https://rsms.me/inter/inter.css");
+
+/* ==========================================================================
+   AppleMusic for Spicetify
+   macOS Apple Music look for Spotify. Dark and Light schemes come from color.ini.
+
+   Rules this file keeps:
+   - Only stable hooks: .Root__*, .main-*, .player-controls*, .playback-*,
+     .progress-bar*, .spicetify-popup*, [data-testid], [data-encore-id].
+     No hashed class names.
+   - .Root__top-container and .Root__main-view never get transform, filter,
+     backdrop-filter or perspective, so Spicy Lyrics' fixed overlays can't be
+     trapped in a stacking context.
+   - backdrop-filter is used only on the player bar and the left sidebar.
+   - Only transform and opacity are animated.
+   - #SpicyLyricsPage and its children are never styled.
+
+   Settings (theme.js writes these on <html>, the settings menu changes them):
+     data-am-bar="top|bottom"            data-am-always-show-time="true|false"
+     data-am-mesh="true|false"           data-am-aura-style="apple|liquid|blobs"
+     data-am-aura-still="true|false"     data-am-blur="true|false"
+     data-am-dynamic-colors="true|false" data-am-font="apple|spotify"
+     data-am-hide-upsell="true|false"    data-am-outlines="true|false"
+     data-am-stripes="true|false"        data-am-calm-paused / data-am-playing
+     --am-lcd-w  --am-bar-alpha  --am-glass-alpha  --am-side-alpha  --am-blur-radius
+     --am-radius  --am-gap  --am-custom-accent-rgb  --am-aura-time
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   0. Tokens. Every translucent surface derives from --spice-rgb-*, so the
+      same rules render correctly in both schemes.
+   -------------------------------------------------------------------------- */
+:root {
+  --am-enable-blur: 1;
+
+  --am-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+  --am-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --am-dur: 0.32s;
+  --am-dur-color: 1.2s;
+  --am-press: 0.96;
+
+  --am-radius: 12px; /* settings: Corner radius */
+  --am-radius-lg: calc(var(--am-radius) + 2px);
+  --am-radius-md: var(--am-radius);
+  --am-radius-sm: calc(var(--am-radius) * 2 / 3);
+  --am-radius-pill: 9999px;
+
+  --am-bar-h: 52px;
+  --am-lcd-h: 44px;
+  --am-lcd-w: 560px;
+
+  /* Accent: theme.js overrides both with the cover's clamped vibrant color.
+     Underneath sits the accent picked in settings, else the scheme's red. */
+  --am-accent-rgb: var(--am-custom-accent-rgb, var(--spice-rgb-button));
+  --am-accent: rgb(var(--am-accent-rgb));
+
+  /* Aura palette as "r, g, b" triplets: theme.js sets --am-orb-1..4-rgb from
+     the cover; these vivid defaults show until then, or for local files. */
+  --am-orb-default-1: var(--am-custom-accent-rgb, var(--spice-rgb-button));
+  --am-orb-default-2: 255, 55, 145;
+  --am-orb-default-3: 150, 70, 255;
+  --am-orb-default-4: 255, 150, 20;
+  --am-orb-1-rgb: var(--am-orb-default-1);
+  --am-orb-2-rgb: var(--am-orb-default-2);
+  --am-orb-3-rgb: var(--am-orb-default-3);
+  --am-orb-4-rgb: var(--am-orb-default-4);
+  --am-mesh-opacity: 0.75;
+  --am-aura-blend: screen;
+  --am-aura-base: var(--spice-aura, var(--spice-sidebar));
+
+  /* Glass panels the aura bleeds through (tint from color.ini "glass"). */
+  --am-glass-rgb: var(--spice-rgb-glass, var(--spice-rgb-main));
+  --am-glass-alpha: 0.2; /* settings: Panel tint */
+  --am-glass-boost: 0;    /* Light adds opacity on top of the same setting */
+  --am-glass-main: rgba(var(--am-glass-rgb), calc(var(--am-glass-alpha) + var(--am-glass-boost)));
+  --am-side-alpha: 0.3;   /* settings: Sidebar tint */
+  --am-glass-side: rgba(var(--am-glass-rgb), calc(var(--am-side-alpha) + var(--am-glass-boost)));
+  --am-glass-sticky: rgba(var(--am-glass-rgb), 0.92);
+
+  --am-blur-radius: 20px; /* settings: Blur strength */
+  --am-blur: blur(calc(var(--am-blur-radius) * var(--am-enable-blur))) saturate(calc(100% + 80% * var(--am-enable-blur)));
+  --am-bar-alpha: 0.3;    /* settings: Bar tint */
+  --am-chrome: rgba(var(--spice-rgb-sidebar), calc(var(--am-bar-alpha) + var(--am-glass-boost)));
+  --am-gap: 8px;          /* settings: Panel spacing */
+  --am-hairline: rgba(var(--spice-rgb-text), 0.08);
+  --am-fill-row: rgba(var(--spice-rgb-text), 0.035);
+  --am-fill-hover: rgba(var(--spice-rgb-text), 0.07);
+  --am-fill-glyph-hover: rgba(var(--spice-rgb-text), 0.1);
+  --am-track: rgba(var(--spice-rgb-text), 0.16);
+  --am-accent-tint: rgba(var(--am-accent-rgb), 0.14);
+  --am-accent-tint-strong: rgba(var(--am-accent-rgb), 0.22);
+  --am-lcd-bg: rgba(var(--spice-rgb-text), 0.05);
+  --am-lcd-border: rgba(var(--spice-rgb-text), 0.10);
+  --am-glass: rgba(var(--spice-rgb-shadow), 0.42);
+  --am-glass-hover: rgba(var(--spice-rgb-shadow), 0.56);
+  --am-on-accent: #fff;
+  --am-shadow-art: 0 1px 2px rgba(var(--spice-rgb-shadow), 0.14), 0 4px 10px -2px rgba(var(--spice-rgb-shadow), 0.22);
+  --am-shadow-pop: 0 12px 40px rgba(var(--spice-rgb-shadow), 0.28), 0 0 0 1px var(--am-hairline);
+}
+
+/* Typography: Spotify's own font stacks point at ours. Settings: Font. */
+:root:not([data-am-font="spotify"]) {
+  --encore-body-font-stack: var(--am-font) !important;
+  --encore-title-font-stack: var(--am-font) !important;
+  --encore-variable-font-stack: var(--am-font) !important;
+}
+
+:root[data-am-font="spotify"] {
+  --am-font: var(--encore-body-font-stack);
+}
+
+/* theme.js sets data-am-scheme from the luminance of --spice-main. */
+:root[data-am-scheme="light"] {
+  color-scheme: light;
+  --am-fill-row: rgba(var(--spice-rgb-text), 0.03);
+  --am-lcd-bg: rgba(var(--spice-rgb-text), 0.035);
+  --am-shadow-art: 0 1px 2px rgba(var(--spice-rgb-shadow), 0.08), 0 4px 10px -2px rgba(var(--spice-rgb-shadow), 0.14);
+  --am-shadow-pop: 0 12px 40px rgba(var(--spice-rgb-shadow), 0.16), 0 0 0 1px var(--am-hairline);
+  /* Screen blending washes out to white on a light base, so blobs layer normally. */
+  --am-mesh-opacity: 0.35;
+  --am-aura-blend: normal;
+  --am-glass-boost: 0.14;
+}
+
+/* Settings: Dynamic Colors off. These !important rules beat theme.js's inline values. */
+:root[data-am-dynamic-colors="false"] {
+  --am-accent-rgb: var(--am-custom-accent-rgb, var(--spice-rgb-button)) !important;
+  --am-accent: rgb(var(--am-accent-rgb)) !important;
+}
+
+/* Settings: Glassmorphism off. Removes the backdrop layers, not just the blur radius. */
+:root[data-am-blur="false"] {
+  --am-enable-blur: 0;
+}
+
+:root[data-am-blur="false"] :is(.Root__now-playing-bar, .Root__nav-bar) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: var(--spice-sidebar) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --am-dur: 0s;
+    --am-dur-color: 0s;
+    --am-press: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   1. Typography
+   -------------------------------------------------------------------------- */
+body {
+  font-family: var(--am-font);
+  text-rendering: optimizeLegibility;
+}
+
+:where(.Root__main-view, .Root__right-sidebar, .Root__nav-bar) :is(h1, h2, h3, .main-entityHeader-title):not(#SpicyLyricsPage *) {
+  letter-spacing: -0.02em;
+}
+
+:where(.Root__main-view) :is(h1, .main-entityHeader-title):not(#SpicyLyricsPage *) {
+  font-weight: 700 !important;
+}
+
+/* Timers never jitter. */
+[data-testid="playback-position"],
+[data-testid="playback-duration"],
+[data-testid="npb-playback-time"],
+.main-trackList-trackListRow,
+.main-trackList-rowSectionEnd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   2. The aura (built by theme.js as the first child of <body>)
+      Stacking: #am-mesh-bg is z-index 0 and earlier in the tree than #main,
+      which Spotify already isolates (z-index 0 + isolation). So the whole
+      app paints above the aura with Spotify's own z-index order intact;
+      nothing in .Root__top-container needs re-stacking.
+      Four large blobs whose softness is baked into the gradient (no filter)
+      blend with "screen" (Dark) and orbit on transform-only keyframes. Colors
+      crossfade via opacity between two faces per blob.
+   -------------------------------------------------------------------------- */
+html {
+  background-color: var(--am-aura-base);
+}
+
+#am-mesh-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  background: var(--am-aura-base);
+  opacity: var(--am-mesh-opacity);
+}
+
+:root[data-am-mesh="false"] #am-mesh-bg {
+  display: none;
+}
+
+/* The artwork aura (theme.js, WebGL): a ~1/8-resolution canvas scaled up to
+   the window. Its content is all soft gradients, so the browser's smooth
+   upscaling makes it indistinguishable from full resolution. */
+.am-aura {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* While the WebGL aura runs, the CSS blobs below are only a fallback. The
+   shader grades the artwork itself (dark, or a pale wash in Light), so it
+   renders at full opacity. */
+#am-mesh-bg[data-renderer="webgl"] {
+  opacity: 1;
+}
+
+#am-mesh-bg[data-renderer="webgl"] .am-orb,
+#am-mesh-bg:not([data-renderer]) .am-aura {
+  display: none;
+}
+
+.am-orb {
+  position: absolute;
+  will-change: transform;
+  mix-blend-mode: var(--am-aura-blend);
+  animation: 10s ease-in-out infinite alternate;
+}
+
+/* Slightly non-square, so the rotation reads as a swirl. */
+.am-orb-1 { --am-face-a: var(--am-orb-1-a, var(--am-orb-default-1)); --am-face-b: var(--am-orb-1-b, var(--am-orb-default-1)); width: 90vmax; height: 78vmax; top: -34vmax; left: -30vmax; animation-name: am-float-1; animation-duration: calc(10s * var(--am-aura-time, 1)); }
+.am-orb-2 { --am-face-a: var(--am-orb-2-a, var(--am-orb-default-2)); --am-face-b: var(--am-orb-2-b, var(--am-orb-default-2)); width: 80vmax; height: 88vmax; top: -38vmax; right: -32vmax; animation-name: am-float-2; animation-duration: calc(13s * var(--am-aura-time, 1)); animation-delay: -4s; }
+.am-orb-3 { --am-face-a: var(--am-orb-3-a, var(--am-orb-default-3)); --am-face-b: var(--am-orb-3-b, var(--am-orb-default-3)); width: 86vmax; height: 75vmax; bottom: -40vmax; left: -18vmax; animation-name: am-float-3; animation-duration: calc(16s * var(--am-aura-time, 1)); animation-delay: -7s; }
+.am-orb-4 { --am-face-a: var(--am-orb-4-a, var(--am-orb-default-4)); --am-face-b: var(--am-orb-4-b, var(--am-orb-default-4)); width: 76vmax; height: 90vmax; bottom: -42vmax; right: -24vmax; animation-name: am-float-4; animation-duration: calc(19s * var(--am-aura-time, 1)); animation-delay: -11s; }
+
+/* closest-side 0/50/100% is the spec's "circle 0/35/70%" on a square, and
+   it reaches transparent before the box edge on these non-square blobs. */
+.am-orb::before,
+.am-orb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    closest-side,
+    rgba(var(--am-c), 0.75) 0%,
+    rgba(var(--am-c), 0.3) 50%,
+    transparent 100%
+  );
+  transition: opacity var(--am-dur-color) var(--am-ease);
+}
+
+.am-orb::before { --am-c: var(--am-face-a); }
+.am-orb::after  { --am-c: var(--am-face-b); opacity: 0; }
+
+#am-mesh-bg[data-face="b"] .am-orb::before { opacity: 0; }
+#am-mesh-bg[data-face="b"] .am-orb::after  { opacity: 1; }
+
+/* Wide sweeping orbits: 20-35% of the viewport, scale 0.85-1.25, up to a half turn. */
+@keyframes am-float-1 {
+  0%   { transform: translate3d(0, 0, 0) scale(0.85) rotate(0deg); }
+  50%  { transform: translate3d(24vw, 14vh, 0) scale(1.15) rotate(90deg); }
+  100% { transform: translate3d(32vw, 30vh, 0) scale(1.25) rotate(180deg); }
+}
+
+@keyframes am-float-2 {
+  0%   { transform: translate3d(0, 0, 0) scale(1.2) rotate(0deg); }
+  50%  { transform: translate3d(-26vw, 18vh, 0) scale(0.9) rotate(-80deg); }
+  100% { transform: translate3d(-20vw, 34vh, 0) scale(1.05) rotate(-170deg); }
+}
+
+@keyframes am-float-3 {
+  0%   { transform: translate3d(0, 0, 0) scale(0.95) rotate(0deg); }
+  50%  { transform: translate3d(22vw, -24vh, 0) scale(1.25) rotate(100deg); }
+  100% { transform: translate3d(35vw, -12vh, 0) scale(0.85) rotate(180deg); }
+}
+
+@keyframes am-float-4 {
+  0%   { transform: translate3d(0, 0, 0) scale(1.1) rotate(0deg); }
+  50%  { transform: translate3d(-30vw, -16vh, 0) scale(0.85) rotate(-110deg); }
+  100% { transform: translate3d(-22vw, -32vh, 0) scale(1.2) rotate(-180deg); }
+}
+
+/* Pause when the window is hidden (theme.js), at Speed 0% or for reduced motion. */
+:root[data-am-hidden="true"] .am-orb,
+:root[data-am-aura-still="true"] .am-orb,
+:root[data-am-calm-paused="true"][data-am-playing="false"] .am-orb {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .am-orb {
+    animation-play-state: paused;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Root grid. Only the grid template changes. Columns stay Spotify's own,
+      so the left and right sidebars keep resizing normally.
+   -------------------------------------------------------------------------- */
+.Root__top-container {
+  --panel-gap: var(--am-gap) !important;
+  --now-playing-bar-height: var(--am-bar-h);
+  grid-template:
+    "top-banner top-banner top-banner"
+    "global-nav global-nav global-nav"
+    "now-playing-bar now-playing-bar now-playing-bar"
+    "left-sidebar main-view right-sidebar" 1fr
+    / auto 1fr !important;
+  background-color: transparent !important;
+}
+
+/* Settings: classic bottom bar, which is Spotify's own template. */
+:root[data-am-bar="bottom"] .Root__top-container {
+  grid-template:
+    "top-banner top-banner top-banner"
+    "global-nav global-nav global-nav"
+    "left-sidebar main-view right-sidebar" 1fr
+    "now-playing-bar now-playing-bar now-playing-bar"
+    / auto 1fr !important;
+}
+
+/* Top bar only: Spotify's lyrics cinema spans "from the top down to the
+   player bar", which would collapse, so pin it to the content row. */
+:root:not([data-am-bar="bottom"]) .Root__lyrics-cinema {
+  grid-area: main-view / left-sidebar-end / main-view / -1 !important;
+}
+
+/* Top bar only: video cinema with hidden controls stretches down over a
+   bottom bar; stretch it up over the top bar instead. */
+:root:not([data-am-bar="bottom"]) .Root__cinema-view--controls-hidden {
+  margin-bottom: 0 !important;
+  margin-top: calc(-1 * (var(--now-playing-bar-height) + var(--panel-gap, 8px))) !important;
+}
+
+.Root__globalNav {
+  background-color: transparent !important;
+}
+
+/* Spotify's inner wrappers paint opaque backgrounds (including the inline
+   cover-color header gradients). Clear them so the aura reaches the glass. */
+body,
+#main,
+.main-view-container,
+.main-view-container__scroll-node,
+.main-view-container__scroll-node-child,
+.main-view-container__mh-footer-container,
+.main-home-home,
+.main-home-homeHeader,
+.main-entityHeader-backgroundColor,
+.main-actionBarBackground-background {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Glass tint lives only on the top-level panels. No backdrop-filter here:
+   the main view scrolls, and the aura is already soft. */
+.Root__main-view {
+  background: var(--am-glass-main) !important;
+  border-radius: var(--am-radius-md);
+  box-shadow: 0 0 0 1px var(--am-hairline);
+}
+
+/* The Now Playing / Queue panel stacks three opaque --background-base layers
+   (peek wrapper, panel, body) and solid --section-background-base cards.
+   Spicy Lyrics uses neither variable, so its card is untouched. */
+.Root__right-sidebar {
+  --background-base: transparent;
+  --section-background-base: rgba(var(--spice-rgb-text), 0.07);
+  background: var(--am-glass-side) !important;
+  border-radius: var(--am-radius-md);
+}
+
+.Root__right-sidebar-peek {
+  background-color: transparent !important;
+}
+
+/* Light: with a Canvas video playing, the Now Playing header floats over the
+   (usually dark) video, so its title and buttons stay white there. */
+:root[data-am-scheme="light"] .Root__right-sidebar:has(.main-nowPlayingView-canvasContainer) .main-nowPlayingView-headerContainerV2 {
+  --text-base: #fff;
+  --text-subdued: #ffffffcc;
+  --essential-base: #fff;
+  color: #fff;
+  text-shadow: 0 1px 3px #00000066;
+}
+
+/* Home's sticky filter-chip strip: a scroll-edge fade instead of an opaque bar. */
+.main-home-filterChipsSection {
+  background: linear-gradient(to bottom, rgba(var(--am-glass-rgb), 0.7) 55%, rgba(var(--am-glass-rgb), 0)) !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. Player bar
+      Classic Spotify DOM:
+        .main-nowPlayingBar-nowPlayingBar
+          .main-nowPlayingBar-left   > div > [now-playing-widget-v2]
+          .main-nowPlayingBar-center > .player-controls
+                                         > .player-controls__buttons
+                                         > .playback-bar
+          .main-nowPlayingBar-right
+      The left/center wrappers become display: contents, so the buttons, the
+      track widget and the progress bar are all grid items of one bar:
+      [ controls | LCD (widget + progress bar stacked) | extras ].
+      Layout rules are scoped to the classic bar; glyph, slider and button
+      fixes apply to whichever bar Spotify serves.
+   -------------------------------------------------------------------------- */
+.Root__now-playing-bar {
+  padding-block: 4px !important;
+  background-color: var(--am-chrome) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+  box-shadow: inset 0 -1px 0 var(--am-hairline);
+}
+
+:root[data-am-bar="bottom"] .Root__now-playing-bar {
+  box-shadow: inset 0 1px 0 var(--am-hairline);
+}
+
+.main-nowPlayingBar-container {
+  background: transparent !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar {
+  display: grid !important;
+  /* Equal side tracks keep the LCD exactly centered whatever the sides contain. */
+  grid-template-columns: minmax(0, 1fr) minmax(240px, min(var(--am-lcd-w), 42%)) minmax(0, 1fr);
+  grid-template-areas: "controls lcd extra";
+  align-items: center;
+  column-gap: 16px;
+  height: var(--am-bar-h) !important;
+  padding-inline: 8px;
+}
+
+.main-nowPlayingBar-nowPlayingBar > .main-nowPlayingBar-left,
+.main-nowPlayingBar-nowPlayingBar > .main-nowPlayingBar-left > div:not([data-testid]),
+.main-nowPlayingBar-nowPlayingBar > .main-nowPlayingBar-center,
+.main-nowPlayingBar-nowPlayingBar > .main-nowPlayingBar-center > .player-controls {
+  display: contents !important;
+}
+
+/* LCD pill: a pseudo grid item, so the pill shows even with nothing playing. */
+.main-nowPlayingBar-nowPlayingBar::before {
+  content: "";
+  grid-area: lcd;
+  align-self: center;
+  box-sizing: border-box;
+  height: var(--am-lcd-h);
+  border: 1px solid var(--am-lcd-border);
+  border-radius: 6px;
+  background-color: var(--am-lcd-bg);
+  pointer-events: none;
+}
+
+/* 4a. Transport controls (any bar variant) ---------------------------------- */
+.Root__now-playing-bar .player-controls__buttons {
+  --text-subdued: rgba(var(--spice-rgb-text), 0.88);
+}
+
+.main-nowPlayingBar-nowPlayingBar .player-controls__buttons {
+  grid-area: controls;
+  justify-self: start;
+  display: flex !important;
+  align-items: center;
+  gap: 2px;
+  width: auto !important;
+  margin: 0 !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar :is(.player-controls__left, .player-controls__right) {
+  flex: none !important;
+  justify-content: center;
+  gap: 2px !important;
+}
+
+.Root__now-playing-bar .player-controls__buttons button {
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: var(--am-radius-sm);
+  background-color: transparent !important;
+  transition: transform var(--am-dur) var(--am-ease), opacity var(--am-dur) var(--am-ease);
+}
+
+.Root__now-playing-bar .player-controls__buttons button:not([aria-checked="true"], [aria-checked="mixed"]) {
+  color: rgba(var(--spice-rgb-text), 0.88);
+}
+
+.Root__now-playing-bar .player-controls__buttons button:hover:not(:disabled) {
+  background-color: var(--am-fill-glyph-hover) !important;
+}
+
+.Root__now-playing-bar .player-controls__buttons button:active:not(:disabled) {
+  transform: scale(var(--am-press));
+}
+
+.Root__now-playing-bar .player-controls__buttons button:disabled {
+  opacity: 0.35;
+}
+
+/* Shuffle / repeat on: accent glyph on a soft tinted square, no dot. */
+.Root__now-playing-bar .player-controls__buttons button:is([aria-checked="true"], [aria-checked="mixed"]) {
+  color: var(--am-accent) !important;
+  background-color: var(--am-accent-tint) !important;
+}
+
+.Root__now-playing-bar .player-controls__buttons button::after {
+  display: none !important;
+}
+
+.Root__now-playing-bar .player-controls__buttons svg {
+  fill: currentColor;
+}
+
+/* Play/pause. Spotify puts the encore-inverted-light-set class on the inner
+   <span>, which declares its own white background and dark glyph color. So
+   the reset has to land on that span, not just the button. */
+.Root__now-playing-bar [data-testid="control-button-playpause"] {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: var(--am-radius-sm);
+  background-color: transparent !important;
+  color: var(--spice-text) !important;
+}
+
+.Root__now-playing-bar [data-testid="control-button-playpause"] span {
+  --background-base: transparent;
+  --background-highlight: transparent;
+  --background-press: transparent;
+  --text-base: var(--spice-text);
+  --essential-base: var(--spice-text);
+  background-color: transparent !important;
+  color: var(--spice-text) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.Root__now-playing-bar [data-testid="control-button-playpause"]:hover:not(:disabled) {
+  background-color: var(--am-fill-glyph-hover) !important;
+}
+
+.Root__now-playing-bar [data-testid="control-button-playpause"] :is(svg, path) {
+  fill: var(--spice-text) !important;
+}
+
+.Root__now-playing-bar [data-testid="control-button-playpause"] svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 4b. LCD contents (classic bar) -------------------------------------------- */
+.main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"] {
+  grid-area: lcd;
+  position: relative;
+  display: flex !important;
+  align-items: center;
+  gap: 0 !important;
+  box-sizing: border-box;
+  height: var(--am-lcd-h);
+  min-width: 0;
+  padding: 1px 6px 1px 1px !important;
+  border-radius: 6px;
+}
+
+/* The cover as painted by theme.js (--am-cover), under Spotify's own. On
+   tracks with a music video Spotify replaces its cover with a video slot that
+   stays empty unless the video plays in the bar, and this shows through. */
+.main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"]::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: calc(var(--am-lcd-h) - 2px);
+  height: calc(var(--am-lcd-h) - 2px);
+  border-radius: 5px;
+  background: var(--am-cover, none) center / cover no-repeat;
+  pointer-events: none;
+}
+
+.main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] {
+  position: relative;
+  flex: none;
+  width: calc(var(--am-lcd-h) - 2px);
+  height: calc(var(--am-lcd-h) - 2px);
+  margin: 0 !important;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+/* Scale (not crop) Spotify's 56px cover into the 42px slot: every wrapper fills it. */
+.main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] > div,
+.main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] :is(.main-nowPlayingWidget-coverArt, .main-nowPlayingWidget-coverArtContainer, .main-coverSlotCollapsed-container, .cover-art, .cover-art-image, [data-testid="cover-drop-target"], [data-testid="cover-art-button"], [data-testid="video-player-npb"], img, video) {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] img {
+  object-fit: cover;
+}
+
+/* Title + artist: exactly two centered lines, vertically centered in the pill,
+   with room on both sides for the hover timers. Spotify renders
+     trackInfo > [ (podcast-only div), title row, artists row (+ quality badge) ]
+   and the badge would otherwise wrap onto a third line. */
+.main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo {
+  flex: 1 1 0 !important;
+  min-width: 0;
+  height: 100%;
+  margin: 0 !important;
+  padding: 0 44px 2px;
+  display: flex !important;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 1px;
+  text-align: center;
+}
+
+.main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo > * {
+  max-width: 100%;
+  min-width: 0;
+  justify-content: center;
+}
+
+/* Title row: every row that is not the artists row. */
+.main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo > :not(:has(.main-trackInfo-artists)) :is(a, span),
+.main-nowPlayingBar-nowPlayingBar [data-testid="context-item-info-title"] {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  line-height: 16px !important;
+  color: var(--spice-text) !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar :is([data-testid="context-item-info-title"], [data-testid="context-item-info-subtitles"], .main-trackInfo-artists) {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  justify-content: center;
+}
+
+.main-nowPlayingBar-nowPlayingBar .main-trackInfo-artists,
+.main-nowPlayingBar-nowPlayingBar .main-trackInfo-artists :is(a, span),
+.main-nowPlayingBar-nowPlayingBar [data-testid="context-item-info-subtitles"] {
+  font-size: 12px !important;
+  line-height: 15px !important;
+  color: var(--spice-subtext) !important;
+}
+
+/* Quality badge ("Lossless", "Dolby Atmos") follows the artists in Spotify's
+   DOM and would wrap onto a third line. Pin it to the top-left of the text
+   area instead. (A flex row here collapses Spotify's marquee to 0px wide.) */
+.main-nowPlayingBar-nowPlayingBar .main-trackInfo-artists ~ * {
+  position: absolute !important;
+  top: 5px;
+  left: calc(var(--am-lcd-h) + 5px);
+  margin: 0 !important;
+  pointer-events: none; /* its wrapper is wide; keep the title clickable */
+}
+
+/* Artists get the full row and center inside it, so long names use the
+   available width. Spotify's marquee wrapper is flex: 1 (basis 0), which
+   measures as 0px in a shrink-to-fit row; auto basis fixes that. */
+.main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo > :has(.main-trackInfo-artists) {
+  align-self: stretch;
+}
+
+.main-nowPlayingBar-nowPlayingBar .main-trackInfo-artists {
+  width: 100%;
+}
+
+.main-nowPlayingBar-nowPlayingBar .main-trackInfo-overlayWrapper {
+  flex: 0 1 auto !important;
+}
+
+/* Small outlined capsule. */
+.main-nowPlayingBar-nowPlayingBar [data-testid="context-item-info-quality"] {
+  padding: 0 4px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-size: 9px !important;
+  font-weight: 700 !important;
+  line-height: 12px !important;
+  letter-spacing: 0.02em;
+  color: var(--spice-subtext) !important;
+}
+
+/* Like / add button: appears on hover like Apple's LCD menu; stays visible once liked. */
+.main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"] > [data-npb-secondary] {
+  align-self: flex-start;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity var(--am-dur) var(--am-ease);
+}
+
+.main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"]:is(:hover, :focus-within) > [data-npb-secondary],
+.main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"] > [data-npb-secondary]:has([aria-checked="true"]) {
+  opacity: 1;
+}
+
+/* Progress layer: sits over the text area, bar flush on the pill's bottom edge.
+   It ignores the pointer except for the bar and the timers, so the title and
+   artist links underneath stay clickable. */
+.main-nowPlayingBar-nowPlayingBar .playback-bar {
+  grid-area: lcd;
+  align-self: center;
+  position: relative;
+  z-index: 1;
+  display: flex !important;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch !important; /* Spotify centers here, which collapsed the bar to 0px */
+  width: auto !important;
+  height: calc(var(--am-lcd-h) - 2px);
+  margin: 0 1px 0 calc(var(--am-lcd-h) - 1px);
+  overflow: hidden;
+  border-bottom-right-radius: 5px;
+  pointer-events: none;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar :is([data-testid="playback-position"], [data-testid="playback-duration"]) {
+  position: absolute;
+  bottom: 6px;
+  min-width: 0 !important;
+  font-size: 10px !important;
+  line-height: 1;
+  color: var(--spice-subtext);
+  opacity: 0;
+  transition: opacity var(--am-dur) var(--am-ease);
+  pointer-events: auto;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar [data-testid="playback-position"] {
+  left: 8px;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar [data-testid="playback-duration"] {
+  right: 8px;
+}
+
+.main-nowPlayingBar-nowPlayingBar:has([data-testid="now-playing-widget-v2"]:hover, .playback-bar :hover, .playback-bar :focus-visible) .playback-bar :is([data-testid="playback-position"], [data-testid="playback-duration"]),
+:root[data-am-always-show-time="true"] .main-nowPlayingBar-nowPlayingBar .playback-bar :is([data-testid="playback-position"], [data-testid="playback-duration"]) {
+  opacity: 1;
+}
+
+/* The progress bar's wrapper (the only child without a testid): full width,
+   pinned to the bottom edge instead of growing and centering the bar. */
+.main-nowPlayingBar-nowPlayingBar .playback-bar > div:not([data-testid]) {
+  flex: none !important;
+  width: 100%;
+  align-items: flex-end !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-progressbar {
+  width: 100% !important;
+  height: 9px !important;
+  pointer-events: auto;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar .progress-bar {
+  --progress-bar-height: 3px;
+  position: relative;
+  height: 100%;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar :is([data-testid="progress-bar-background"], .x-progressBar-progressBarBg) {
+  top: auto !important;
+  bottom: 0;
+  transform: none !important;
+  transform-origin: 50% 100%;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar .progress-bar:hover :is([data-testid="progress-bar-background"], .x-progressBar-progressBarBg) {
+  transform: scaleY(1.67) !important;
+}
+
+.main-nowPlayingBar-nowPlayingBar .playback-bar :is(.progress-bar__slider, [data-testid="progress-bar-handle"]) {
+  display: none !important;
+}
+
+/* 4c. Sliders (any bar variant). Spotify's .progress-bar declares its own
+   --fg-color / --bg-color, so the override must land on .progress-bar itself. */
+:is([data-testid="volume-bar"], .volume-bar__slider-container, [data-testid="playback-progressbar"]),
+:is([data-testid="volume-bar"], .volume-bar__slider-container, [data-testid="playback-progressbar"]) :is(.progress-bar, [data-testid="progress-bar"]) {
+  --fg-color: var(--am-accent, var(--spice-button));
+  --is-active-fg-color: var(--am-accent, var(--spice-button));
+  --bg-color: var(--am-track);
+  --mg-color: rgba(var(--am-accent-rgb), 0.4);
+  --progress-bar-radius: var(--am-radius-pill);
+}
+
+[data-testid="volume-bar"] :is(.progress-bar, [data-testid="progress-bar"]) {
+  --progress-bar-height: 4px;
+}
+
+/* Spotify sizes the volume slider as --slider-width: 100% of its row. Inside
+   the right group, which shrinks to fit its contents, that resolves to 0px.
+   A fixed width keeps it usable; !important beats Spotify's inline value. */
+[data-testid="volume-bar"] {
+  --slider-width: 96px !important;
+  flex: none !important;
+}
+
+/* 4d. Right: volume, lyrics (Spotify + Spicy Lyrics), queue, devices -------- */
+.main-nowPlayingBar-nowPlayingBar .main-nowPlayingBar-right {
+  grid-area: extra;
+  justify-self: end;
+  width: auto !important;
+  min-width: 0 !important;
+}
+
+.main-nowPlayingBar-extraControls {
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+
+/* Volume slider leads the group, as in Apple Music. */
+.main-nowPlayingBar-extraControls > .main-nowPlayingBar-volumeBar {
+  order: -1;
+  margin-inline-end: 6px;
+}
+
+/* Every button here, including ones extensions inject, gets the same glyph
+   treatment. Colors stay Spotify's (subdued / hover / accent when active). */
+.main-nowPlayingBar-extraControls button {
+  border-radius: var(--am-radius-sm);
+  transition: transform var(--am-dur) var(--am-ease), opacity var(--am-dur) var(--am-ease);
+}
+
+.main-nowPlayingBar-extraControls button:hover:not(:disabled) {
+  background-color: var(--am-fill-hover);
+}
+
+.main-nowPlayingBar-extraControls button:active:not(:disabled) {
+  transform: scale(var(--am-press));
+}
+
+/* --------------------------------------------------------------------------
+   5. Left sidebar
+   -------------------------------------------------------------------------- */
+.Root__nav-bar {
+  background: var(--am-glass-side) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+  border-radius: var(--am-radius-md) !important;
+  box-shadow: inset 0 0 0 1px var(--am-hairline);
+}
+
+.Root__nav-bar :is(.main-yourLibraryX-libraryContainer, .main-yourLibraryX-entryPoints, .main-yourLibraryX-library, .main-yourLibraryX-header) {
+  background-color: transparent !important;
+}
+
+.main-yourLibraryX-header {
+  box-shadow: inset 0 -1px 0 var(--am-hairline) !important;
+}
+
+.main-yourLibraryX-listItem {
+  --encore-corner-radius-larger: var(--am-radius-sm);
+  --text-announcement: var(--am-accent);
+  border-radius: var(--am-radius-sm);
+}
+
+.main-yourLibraryX-listItem > * {
+  border-radius: var(--am-radius-sm);
+}
+
+/* Active page / selection: tinted pill with accent title. */
+.main-yourLibraryX-listItem[aria-selected="true"] {
+  --text-base: var(--am-accent);
+  background-color: var(--am-accent-tint);
+}
+
+/* --------------------------------------------------------------------------
+   6. Global nav (search, history, profile)
+   -------------------------------------------------------------------------- */
+.main-globalNav-searchInputContainer .main-topBar-searchBar {
+  border-radius: var(--am-radius-pill) !important;
+  background: var(--am-fill-hover) !important;
+}
+
+.main-globalNav-searchInputContainer .main-topBar-searchBar:focus {
+  box-shadow: inset 0 0 0 2px rgba(var(--am-accent-rgb), 0.55) !important;
+}
+
+/* Round nav buttons (home, extensions): translucent like the search field,
+   instead of Spotify's solid "elevated" grey. */
+.Root__globalNav {
+  --background-elevated-base: var(--am-fill-hover);
+  --background-elevated-highlight: var(--am-fill-glyph-hover);
+  --background-elevated-press: var(--am-fill-hover);
+}
+
+.Root__globalNav .main-globalNav-navLink {
+  background-color: var(--am-fill-hover);
+}
+
+.Root__globalNav .main-globalNav-navLink:hover {
+  background-color: var(--am-fill-glyph-hover);
+}
+
+.Root__globalNav button {
+  transition: transform var(--am-dur) var(--am-ease), opacity var(--am-dur) var(--am-ease);
+}
+
+.Root__globalNav button:active:not(:disabled) {
+  transform: scale(var(--am-press));
+}
+
+/* --------------------------------------------------------------------------
+   7. Cards, covers, menus
+   -------------------------------------------------------------------------- */
+.main-card-card {
+  --card-image-radius: var(--am-radius-sm);
+  contain: layout style paint;
+  padding: 12px !important;
+  border-radius: var(--am-radius-md) !important;
+  background: transparent !important;
+  transition: transform var(--am-dur) var(--am-ease) !important;
+}
+
+.main-card-card:hover,
+.main-card-card:focus-within,
+.main-card-card[data-context-menu-open="true"] {
+  background: transparent !important;
+}
+
+.main-card-card:active {
+  transform: scale(var(--am-press));
+}
+
+.main-cardImage-imageWrapper:not(.main-cardImage-circular),
+.main-cardImage-image:not(.main-cardImage-circular),
+.main-entityHeader-image,
+.main-trackList-rowImage {
+  border-radius: var(--am-radius-sm) !important;
+}
+
+.main-cardImage-imageWrapper:not(.main-cardImage-circular) {
+  box-shadow: var(--am-shadow-art) !important;
+}
+
+/* Hover play button: small translucent glass disc instead of a green circle. */
+.main-card-PlayButtonContainer {
+  box-shadow: none !important;
+}
+
+.main-card-PlayButtonContainer button[data-testid="play-button"] {
+  --background-base: var(--am-glass);
+  --background-highlight: var(--am-glass-hover);
+  --background-press: var(--am-glass-hover);
+  --text-base: var(--am-on-accent);
+  --essential-base: var(--am-on-accent);
+}
+
+.main-card-PlayButtonContainer button[data-testid="play-button"] > span {
+  box-shadow: none !important;
+}
+
+/* Accent buttons (playlist Play button etc.): white glyph on red, both schemes. */
+:root .encore-bright-accent-set {
+  --text-base: var(--am-on-accent);
+  --essential-base: var(--am-on-accent);
+}
+
+/* Context menus. */
+[data-encore-id="menu"] {
+  border-radius: var(--am-radius-md) !important;
+  box-shadow: var(--am-shadow-pop) !important;
+}
+
+.main-contextMenu-menuItemButton {
+  border-radius: var(--am-radius-sm) !important;
+}
+
+/* --------------------------------------------------------------------------
+   8. Track lists
+      Rows are virtualized, so stripes key off aria-rowindex (stable while
+      scrolling) instead of :nth-child (which would flicker).
+   -------------------------------------------------------------------------- */
+.main-trackList-trackListRow {
+  contain: layout style paint;
+  border-radius: var(--am-radius-sm) !important;
+}
+
+:root:not([data-am-stripes="false"]) [role="row"]:is([aria-rowindex$="0"], [aria-rowindex$="2"], [aria-rowindex$="4"], [aria-rowindex$="6"], [aria-rowindex$="8"]) > .main-trackList-trackListRow {
+  background-color: var(--am-fill-row);
+}
+
+[role="row"] > .main-trackList-trackListRow:hover,
+[role="row"] > .main-trackList-trackListRow:focus-within {
+  background-color: var(--am-fill-hover);
+}
+
+[role="row"][aria-selected="true"] > .main-trackList-trackListRow {
+  background-color: var(--am-accent-tint-strong);
+}
+
+.main-trackList-trackListHeader {
+  box-shadow: inset 0 -1px 0 var(--am-hairline);
+}
+
+/* Epic quality: real frosted glass on the floating surfaces too (menus,
+   popovers, dialogs) and behind the Now Playing panel, like macOS. Never on
+   .Root__main-view or .Root__top-container (Spicy Lyrics' fixed overlays). */
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is([data-encore-id="menu"], .tippy-box) {
+  --background-elevated-base: rgba(var(--am-glass-rgb), 0.6) !important;
+  --background-elevated-highlight: var(--am-fill-glyph-hover) !important;
+  background-color: rgba(var(--am-glass-rgb), 0.6) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+}
+
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.GenericModal, .main-trackCreditsModal-container, .main-trackCreditsModalV2-container, .spicetify-popup) {
+  background-color: rgba(var(--am-glass-rgb), 0.72) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+}
+
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) .Root__right-sidebar {
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+}
+
+/* Settings: Panel outlines off. */
+:root[data-am-outlines="false"] :is(.Root__main-view, .Root__nav-bar, .Root__now-playing-bar) {
+  box-shadow: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   9. Settings modal (theme.js builds .am-settings inside Spicetify's popup)
+   -------------------------------------------------------------------------- */
+.spicetify-popup:has(.am-settings) {
+  border-radius: var(--am-radius-lg) !important;
+  overflow: hidden;
+  box-shadow: var(--am-shadow-pop) !important;
+  background-color: var(--spice-main-elevated) !important;
+}
+
+.spicetify-popup:has(.am-settings) .spicetify-popup-header {
+  padding-bottom: 8px;
+}
+
+/* macOS System Settings layout: bold section titles over rounded groups. */
+.am-settings {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 82vw);
+  max-height: min(70vh, 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 6px 12px 2px;
+}
+
+.am-settings-heading {
+  margin: 18px 4px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--spice-text);
+}
+
+.am-settings-heading:first-child {
+  margin-top: 2px;
+}
+
+.am-settings-group {
+  padding: 0 14px;
+  border-radius: 10px;
+  background-color: var(--am-lcd-bg);
+  box-shadow: inset 0 0 0 1px var(--am-hairline);
+}
+
+.am-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 11px 0;
+  box-shadow: inset 0 -1px 0 var(--am-hairline);
+}
+
+.am-settings-row:last-child {
+  box-shadow: none;
+}
+
+.am-settings-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--spice-text);
+}
+
+.am-settings-hint {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--spice-subtext);
+}
+
+/* iOS-style switch: the thumb slides with transform; the track color switches instantly. */
+.am-switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--am-radius-pill);
+  background-color: var(--am-track);
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: #fff;
+  box-shadow: 0 1px 3px rgba(var(--spice-rgb-shadow), 0.3);
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-switch[aria-checked="true"] {
+  background-color: var(--am-accent);
+}
+
+.am-switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+
+.am-switch:active,
+.am-segmented button:active,
+.am-swatch:active,
+.am-settings-reset:active {
+  transform: scale(var(--am-press));
+}
+
+.am-switch:focus-visible,
+.am-segmented button:focus-visible,
+.am-swatch:focus-visible,
+.am-settings-reset:focus-visible,
+.am-slider input:focus-visible {
+  outline: 2px solid var(--am-accent);
+  outline-offset: 2px;
+}
+
+/* Segmented control. */
+.am-segmented {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background-color: var(--am-fill-hover);
+}
+
+.am-segmented button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--spice-subtext);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-segmented button[aria-checked="true"] {
+  background-color: var(--spice-main);
+  color: var(--spice-text);
+  box-shadow: 0 1px 3px rgba(var(--spice-rgb-shadow), 0.18);
+}
+
+/* Slider: accent fill up to the value (--am-fill from theme.js), white knob. */
+.am-slider {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.am-slider input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 170px;
+  height: 4px;
+  margin: 0;
+  border-radius: var(--am-radius-pill);
+  background: linear-gradient(to right, var(--am-accent) var(--am-fill, 50%), var(--am-track) var(--am-fill, 50%));
+  cursor: pointer;
+}
+
+.am-slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #fff;
+  box-shadow: 0 1px 3px rgba(var(--spice-rgb-shadow), 0.35), 0 0 0 0.5px rgba(var(--spice-rgb-shadow), 0.2);
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-slider input:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.am-slider-value {
+  min-width: 46px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--spice-subtext);
+}
+
+/* Accent swatches, like the macOS accent color row: the selected one gets a white dot. */
+.am-swatches {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.am-swatch {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--am-swatch);
+  box-shadow: inset 0 0 0 1px rgba(var(--spice-rgb-shadow), 0.15);
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-swatch[data-auto] {
+  background: conic-gradient(#ff453a, #ff9f0a, #ffd60a, #32d74b, #40c8e0, #0a84ff, #bf5af2, #ff375f, #ff453a);
+}
+
+.am-swatch[aria-checked="true"]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #fff;
+  box-shadow: 0 0 1px rgba(var(--spice-rgb-shadow), 0.5);
+}
+
+.am-settings-reset {
+  align-self: center;
+  margin-top: 18px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: var(--am-radius-pill);
+  background-color: var(--am-fill-hover);
+  color: var(--spice-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+/* --------------------------------------------------------------------------
+   10. Clutter. Only leaf buttons are hidden; no container or nav is removed.
+   -------------------------------------------------------------------------- */
+:root:not([data-am-hide-upsell="false"]) :is([data-testid="upgrade-button"], [data-testid="upsell-download-app-button"], .main-topBar-UpgradeButton) {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   11. Spicy Lyrics. Nothing above touches #SpicyLyricsPage. In fullscreen and
+       cinema mode Spicy Lyrics moves its page to <body> and hides #main; this
+       keeps our chrome out of the way and stops the mesh while it is covered.
+   -------------------------------------------------------------------------- */
+body:has(#SpicyLyricsPage.Fullscreen) .Root__now-playing-bar {
+  visibility: hidden;
+}
+
+body:has(#SpicyLyricsPage.Fullscreen) #am-mesh-bg {
+  display: none;
+}

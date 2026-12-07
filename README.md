@@ -1,0 +1,239 @@
+<div align="center">
+
+# AppleMusic for Spicetify
+
+**Spotify with the look and feel of Apple Music on macOS: a living, artwork-colored background, frosted glass and a top player bar with an LCD display.**
+
+![Spicetify](https://img.shields.io/badge/Spicetify-2.46%2B-1ed760?style=flat-square)
+![Spotify](https://img.shields.io/badge/Spotify-1.2.x%E2%80%931.3.x-1db954?style=flat-square)
+![Schemes](https://img.shields.io/badge/schemes-Dark%20%7C%20Light-fa243c?style=flat-square)
+![Spicy Lyrics](https://img.shields.io/badge/Spicy%20Lyrics-compatible-ff375f?style=flat-square)
+
+![AppleMusic theme preview, Light and Dark](preview.png)
+
+<sub>Light (left) and Dark (right) in the same window. All artwork and names in the screenshot are placeholders.</sub>
+
+</div>
+
+---
+
+## Highlights
+
+- **🎨 Apple Music aura.** The playing cover, or the track's Canvas video, becomes a slowly flowing background behind the whole app, in the artwork's own colors. It crossfades on every song change.
+- **🪟 Glass everywhere.** Translucent panels, a frosted top bar and sidebar, rounded corners, and real blacks.
+- **📟 LCD player bar.** Playback controls up top like Apple Music, with a centered display showing the cover, title, artist and a hairline scrubber. Prefer it at the bottom? One click.
+- **🌗 Dark & Light.** Switch instantly in the theme's settings, or set **Auto** to follow Windows / macOS.
+- **🎯 Dynamic accent.** Sliders, toggles and highlights take on the cover's color, adjusted so text always stays readable.
+- **⚙️ 30+ settings** in an in-app panel styled like macOS System Settings. No config files needed.
+- **🚀 From low-end to Epic.** Eco quality runs at 15 fps; **Epic** runs at your monitor's refresh rate with HDR glow, a depth layer and frosted menus.
+- **🎤 Spicy Lyrics friendly.** Its button, fullscreen and cinema modes are never covered or broken.
+
+## Install
+
+### Option 1: Spicetify Marketplace (easiest)
+
+1. Install [Spicetify](https://spicetify.app) and the [Marketplace](https://github.com/spicetify/marketplace).
+2. In Spotify, open **Marketplace → Themes**, search for **AppleMusic**, and click **Install**.
+3. Pick **Dark** or **Light** in the scheme dropdown. You can also switch later from inside the theme.
+
+### Option 2: Manual install
+
+1. Download this repository (**Code → Download ZIP**) and unzip it.
+2. Copy `color.ini`, `user.css` and `theme.js` into a folder named **`AppleMusic`** inside your Spicetify Themes folder.
+3. Run the commands for your system.
+
+**Windows (PowerShell), from the unzipped folder:**
+
+```powershell
+$dest = "$env:APPDATA\spicetify\Themes\AppleMusic"
+New-Item -ItemType Directory -Force $dest | Out-Null
+Copy-Item color.ini, user.css, theme.js $dest
+spicetify config current_theme AppleMusic color_scheme Dark inject_css 1 replace_colors 1 overwrite_assets 1 inject_theme_js 1
+spicetify apply
+```
+
+**macOS / Linux:**
+
+```sh
+mkdir -p ~/.config/spicetify/Themes/AppleMusic
+cp color.ini user.css theme.js ~/.config/spicetify/Themes/AppleMusic/
+spicetify config current_theme AppleMusic color_scheme Dark inject_css 1 replace_colors 1 overwrite_assets 1 inject_theme_js 1
+spicetify apply
+```
+
+> [!IMPORTANT]
+> `inject_theme_js 1` is required. Without it you only get the static layout: no animated background, settings panel or dynamic colors.
+
+### Uninstall
+
+```sh
+spicetify config current_theme " "
+spicetify apply
+```
+
+## Using the theme
+
+Click your **profile picture → AppleMusic Settings**. Every change applies instantly and is remembered.
+
+### Background styles
+
+| Style | Look |
+| --- | --- |
+| **Apple Music** *(default)* | The flowing gradient of the Apple Music app: the artwork stretched through softly bending, drifting curves. |
+| **Liquid** | A swirling, saturated liquid, like the Spicy Lyrics background. |
+| **Apple Web** | The darker, deeper background from Apple Music on the web. |
+| **Blobs** | Lightweight CSS gradients for older PCs; also the automatic fallback without WebGL. |
+
+When a track has a Spotify **Canvas** or a music video is playing, the background follows the video instead of the cover.
+
+### Quality
+
+| Quality | Frame rate | Best for |
+| --- | --- | --- |
+| Eco | 15 fps, low resolution | Laptops on battery, older PCs |
+| Balanced *(default)* | 30 fps | Most PCs |
+| High | 60 fps, full resolution | Gaming PCs |
+| **Epic** | Your monitor's refresh rate (120/144/165 Hz) | Dedicated GPUs. Adds 4× artwork detail, a denser mesh, HDR **Glow**, a **Depth layer** and frosted menus, popovers and dialogs. |
+
+Epic switches to WebGL 2 on your dedicated GPU and falls back gracefully if something isn't supported.
+
+<details>
+<summary><b>All settings</b></summary>
+
+| Section | Setting | What it does |
+| --- | --- | --- |
+| Player bar | Position | **Top** (Apple Music) or **Bottom** (classic Spotify). |
+| | Bar tint | How solid the player bar is. Lower shows more of the background. |
+| | Display width | Width of the now-playing display (400–800 px). |
+| | Always show times | Elapsed and total time stay visible instead of appearing on hover. |
+| Background | Animated background | Turns the background on or off. |
+| | Style | Apple Music, Liquid, Apple Web or Blobs. |
+| | Source | **Video + cover** follows the Canvas or music video, **Cover only** doesn't. |
+| | Speed | 0–300%. 0% holds a still picture. |
+| | Calm when paused | The background slows to a drift while music is paused. |
+| | Scale | Zoom into the artwork. |
+| | Softness | How strongly the artwork is blurred. |
+| | Saturation | Color intensity. |
+| | Brightness | Lower it if text gets hard to read. |
+| | Vignette | How much the window edges darken. |
+| | Quality | Eco, Balanced, High or Epic (see above). |
+| | Glow | *(Epic)* How much bright areas bleed light. |
+| | Depth layer | *(Epic)* A slower second layer showing through drifting pockets. Blacks stay black. |
+| Glass | Frosted glass | Blur behind the bar and sidebar. Turn it off on low-end PCs. |
+| | Blur strength | How frosted the glass is. |
+| | Panel tint / Sidebar tint | How solid the main page and the sidebars are. |
+| | Corner radius | Rounding of panels, cards, covers and menus. |
+| | Panel spacing | Gaps between panels. |
+| | Panel outlines | Thin edges around panels. |
+| Color & text | Appearance | **Default** (scheme picked in Spicetify), **Dark**, **Light** or **Auto** (follows your OS). |
+| | Dynamic album colors | Accent color follows the cover. |
+| | Accent color | macOS accent colors, used when dynamic colors are off. |
+| | Font | **SF Pro / Inter** or Spotify's own font. |
+| | Striped track lists | Alternate row shading in playlists and albums. |
+| | Hide upgrade buttons | Hides Premium and app download prompts. |
+
+**Reset to defaults** is at the bottom of the panel. The theme also respects your system's **Reduce motion** setting.
+
+</details>
+
+### Customizing colors
+
+Edit `color.ini` to change any color of either scheme. Besides Spicetify's standard keys there are two theme keys:
+
+- `glass`: the tint of the translucent panels;
+- `aura`: the base color under the background.
+
+Run `spicetify apply` afterwards.
+
+## Spicy Lyrics
+
+Works out of the box with [Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics):
+- the theme never styles, hides or resizes its page;
+- it never traps its fullscreen overlay;
+- it steps aside, hiding the bar and pausing the background, while Spicy Lyrics fullscreen or cinema mode is open.
+
+## Troubleshooting
+
+<details>
+<summary><b>"Theme AppleMusic not found"</b></summary>
+
+The folder must be named exactly `AppleMusic` and must contain `color.ini`, `user.css` and `theme.js`:
+- Windows: `%APPDATA%\spicetify\Themes\AppleMusic`
+- macOS / Linux: `~/.config/spicetify/Themes/AppleMusic`
+</details>
+
+<details>
+<summary><b>No animated background, and no "AppleMusic Settings" in the menu</b></summary>
+
+Turn on theme scripts, then re-apply:
+
+```sh
+spicetify config inject_theme_js 1
+spicetify apply
+```
+</details>
+
+<details>
+<summary><b>The theme disappeared after a Spotify update</b></summary>
+
+Spotify updates remove Spicetify. Re-apply with:
+
+```sh
+spicetify backup apply
+```
+</details>
+
+<details>
+<summary><b>Spotify feels slow</b></summary>
+
+In AppleMusic Settings, try these in order:
+1. **Quality → Eco**.
+2. **Style → Blobs**.
+3. Turn off **Frosted glass**.
+</details>
+
+<details>
+<summary><b>The background doesn't follow the Canvas video</b></summary>
+
+Spotify only plays the Canvas while the **Now Playing** panel is open. Some videos are copy-protected and can't be read; the theme then falls back to the cover automatically.
+</details>
+
+## Fonts
+
+**Inter** loads automatically, so there's nothing to install. If Apple's **SF Pro** is installed it's used first ([developer.apple.com/fonts](https://developer.apple.com/fonts/)). Check Apple's license before installing it on a non-Apple system.
+
+## Development
+
+```sh
+node tests/check.js
+```
+
+Audits the release rules and runs `theme.js` against a stubbed Spotify to test:
+- settings, the color extraction and the Dark/Light schemes;
+- every control in the settings panel.
+
+The rules audited:
+- valid manifest and color file;
+- Spicy Lyrics safety;
+- animation limited to transform/opacity.
+
+The theme only targets Spotify's stable class names and `data-testid`s, never hashed classes. It's built against Spotify 1.3.12 with Spicetify 2.46.
+
+## License
+
+Free to use, **not** free to copy. You can install and use AppleMusic for personal use and customize it on your own device. You may not re-upload, redistribute, sell or republish it (modified or not), or reuse its code in other projects, without permission. Pull requests are welcome. See [LICENSE](LICENSE) for the full terms.
+
+## Credits
+
+- Background techniques were inspired by public write-ups:
+  - Apple Music web's lyrics scene;
+  - the gradient-mesh approach popularized by [Apple Music-like Lyrics](https://github.com/Steve-xmh/applemusic-like-lyrics);
+  - the [Kawarp](https://github.com/better-lyrics/kawarp) warp used by Spicy Lyrics.
+
+  All shader code here is original.
+- [Inter](https://rsms.me/inter/) by Rasmus Andersson.
+- Built on [Spicetify](https://spicetify.app).
+
+---
+
+<sub>Not affiliated with, endorsed by, or sponsored by Apple Inc. or Spotify AB. "Apple Music" and "macOS" are trademarks of Apple Inc. "Spotify" is a trademark of Spotify AB.</sub>

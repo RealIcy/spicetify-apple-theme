@@ -1,0 +1,304 @@
+// Self-check for the AppleMusic theme. Run: node tests/check.js
+// 1. Static audit of manifest.json, color.ini and user.css (the release rules).
+// 2. Behavior of theme.js against a stubbed Spotify/DOM: settings, color
+//    extraction with the per-scheme readability clamp, mesh crossfade, menu.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const assert = require("assert");
+
+const root = path.join(__dirname, "..");
+const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
+let passed = 0;
+const ok = (cond, msg) => {
+  assert.ok(cond, msg);
+  passed++;
+};
+
+/* ------------------------------------------------------------ static audit */
+
+const manifestText = read("manifest.json");
+const manifest = JSON.parse(manifestText);
+ok(manifest.name === "AppleMusic" && manifest.usercss === "user.css" && manifest.schemes === "color.ini", "manifest fields");
+ok(!/,\s*[}\]]/.test(manifestText), "manifest has no trailing commas");
+
+const ini = read("color.ini");
+ok(!ini.includes("#"), "color.ini has no #");
+const sections = {};
+let section = null;
+for (const line of ini.split(/\r?\n/)) {
+  const head = line.match(/^\[(.+)\]$/);
+  if (head) section = sections[head[1]] = {};
+  const kv = line.match(/^\s*([\w-]+)\s*=\s*(\S+)\s*$/);
+  if (kv && section) section[kv[1]] = kv[2];
+}
+ok(sections.Dark && sections.Light, "color.ini has [Dark] and [Light]");
+ok(Object.values(sections).every((s) => Object.values(s).every((v) => /^[0-9A-Fa-f]{6}$/.test(v))), "color.ini values are 6-digit hex");
+
+const css = read("user.css");
+const flat = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/"[^"]*"/g, '""');
+let depth = 0;
+for (const ch of flat) {
+  if (ch === "{") depth++;
+  if (ch === "}") depth--;
+  assert.ok(depth >= 0, "user.css closes a brace it never opened");
+}
+ok(depth === 0, "user.css braces balanced");
+ok(css.trimStart().startsWith('@import url("https://rsms.me/inter/inter.css");'), "Inter @import first");
+
+const rules = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), decl: m[2] }));
+const rootRules = rules.filter((r) => r.sel.split(",").some((s) => /\.Root__(top-container|main-view)\s*$/.test(s.trim())));
+ok(rootRules.every((r) => !/(^|[;\s])(transform|filter|backdrop-filter|-webkit-backdrop-filter|perspective)\s*:/.test(r.decl)), "no transform/filter/perspective on root containers");
+ok(!/rgba?\(\s*\d/.test(flat), "no hardcoded rgba()/rgb() literals");
+const blurred = rules.filter((r) => /(^|[;\s])backdrop-filter\s*:\s*var/.test(r.decl)).map((r) => r.sel);
+// (Quoted strings are blanked in flat, so data-am-quality="epic" reads as "".)
+const epicOnly = (s) => s.startsWith(':root[data-am-quality=""]');
+ok(blurred.every((s) => s === ".Root__now-playing-bar" || s === ".Root__nav-bar" || epicOnly(s)), "backdrop-filter only on bar + sidebar, plus Epic-only surfaces");
+ok(blurred.filter(epicOnly).length >= 3 && !blurred.some((s) => /Root__(main-view|top-container)/.test(s)), "Epic frosted glass never touches the root containers");
+const transitions = flat.match(/transition\s*:[^;}]+/g) || [];
+ok(transitions.every((t) => t.replace(/transition\s*:/, "").split(",").every((p) => /^\s*(transform|opacity)\b/.test(p))), "transitions only transform/opacity");
+const keyframes = [...flat.matchAll(/@keyframes[^{]+\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]);
+ok(keyframes.length === 4 && keyframes.every((k) => [...k.matchAll(/\{([^{}]*)\}/g)].every((f) => /^\s*transform:[^;]+;?\s*$/.test(f[1]))), "orb keyframes animate transform only");
+const meshRule = rules.find((r) => r.sel === "#am-mesh-bg");
+ok(/z-index:\s*0/.test(meshRule.decl) && /pointer-events:\s*none/.test(meshRule.decl), "mesh is z-index 0 and click-through");
+ok(!rules.some((r) => /am-orb/.test(r.sel) && /(^|[;\s])filter\s*:/.test(r.decl)), "orbs use no filter");
+const slRefs = flat.match(/[^,{}]*SpicyLyrics[^,{]*/g) || [];
+ok(slRefs.every((s) => /:not\(#SpicyLyricsPage \*\)|body:has\(#SpicyLyricsPage\.Fullscreen\)/.test(s)), "Spicy Lyrics only in guards");
+
+/* ---------------------------------------------------- theme.js behavior */
+
+// Minimal DOM: just enough surface for theme.js.
+function makeEl(tag) {
+  const props = new Map();
+  const attrs = new Map();
+  const el = {
+    tagName: tag.toUpperCase(),
+    children: [],
+    dataset: {},
+    className: "",
+    textContent: "",
+    listeners: {},
+    style: { setProperty: (k, v) => props.set(k, v), removeProperty: (k) => props.delete(k), props },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => attrs.get(k),
+    appendChild: (c) => (el.children.push(c), c),
+    append: (...cs) => cs.forEach((c) => el.children.push(c)),
+    replaceChildren: (...cs) => el.children.splice(0, el.children.length, ...cs),
+    remove: () => (el.removed = true),
+    prepend: (c) => ((c.isConnected = true), el.children.unshift(c)),
+    addEventListener: (type, fn) => (el.listeners[type] = fn),
+    click: () => el.listeners.click(),
+    fire: (type) => el.listeners[type](),
+  };
+  // No WebGL in Node: theme.js must fall back to the CSS blobs cleanly.
+  if (tag === "canvas") el.getContext = (type) => (type === "2d" ? canvasCtx : null);
+  return el;
+}
+
+// A 16x16 "cover": 60% dark navy, 30% vivid orange, 10% white.
+let coverPixels = null;
+function setCover(fn) {
+  coverPixels = new Uint8ClampedArray(16 * 16 * 4);
+  for (let i = 0; i < 256; i++) coverPixels.set([...fn(i), 255], i * 4);
+}
+const canvasCtx = {
+  clearRect() {},
+  drawImage() {},
+  getImageData: () => ({ data: coverPixels }),
+};
+
+function loadTheme({ stored, mainRgb, noPlayerState }) {
+  const store = new Map(stored === undefined ? [] : [["am_theme_settings", stored]]);
+  const html = makeEl("html");
+  const body = makeEl("body");
+  const events = {};
+  let playing = true;
+  let menuItem = null;
+  let modal = null;
+  const logs = [];
+  const ctx = {
+    console: { info: (m) => logs.push(m), log: (m) => logs.push(m), error: (m) => logs.push("ERROR " + m), warn: (m) => logs.push("WARN " + m) },
+    setTimeout,
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+    getComputedStyle: () => ({ getPropertyValue: () => mainRgb }),
+    Image: class {
+      set src(v) {
+        this.loaded = v;
+        setImmediate(() => this.onload());
+      }
+    },
+    document: {
+      documentElement: html,
+      body,
+      hidden: false,
+      getElementById: (id) => body.children.find((c) => c.id === id) || null,
+      createElement: makeEl,
+      addEventListener() {},
+    },
+    Spicetify: {
+      Player: {
+        addEventListener: (type, fn) => (events[type] = fn),
+        // Spicetify's isPlaying() throws until the player state exists.
+        isPlaying: () => {
+          if (noPlayerState) throw new TypeError("Cannot read properties of null (reading 'isPaused')");
+          return playing;
+        },
+        data: { item: { metadata: { image_small_url: "spotify:image:abc" } } },
+      },
+      Menu: {
+        Item: class {
+          constructor(name, enabled, onClick) {
+            menuItem = { name, onClick };
+          }
+          register() {
+            menuItem.registered = true;
+          }
+        },
+      },
+      PopupModal: { display: (m) => (modal = m) },
+    },
+  };
+  ctx.window = ctx;
+  vm.runInNewContext(read("theme.js"), ctx);
+  return { html, body, store, ctx, logs, songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+const rgbToL = (rgb) => {
+  const [r, g, b] = rgb.split(",").map((v) => Number(v) / 255);
+  return (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
+};
+
+(async () => {
+  const orangeCover = (i) => (i < 154 ? [20, 30, 80] : i < 230 ? [240, 120, 20] : [250, 250, 250]);
+
+  // Defaults, dark scheme, vibrant cover.
+  setCover(orangeCover);
+  let t = loadTheme({ mainRgb: "28,28,30" });
+  ok(t.html.dataset.amBar === "top" && t.html.dataset.amMesh === "true" && t.html.dataset.amBlur === "true", "default settings applied to <html>");
+  await tick();
+  await tick();
+  const mesh = t.body.children[0];
+  ok(mesh.id === "am-mesh-bg" && mesh.children.length === 4, "mesh with 4 orbs is the first child of <body>");
+  ok(t.html.dataset.amScheme === "dark", "dark scheme detected");
+  const darkAccent = t.html.style.props.get("--am-accent-rgb");
+  ok(darkAccent, "accent extracted");
+  const [ar, ag, ab] = darkAccent.split(",").map(Number);
+  ok(ar > ag && ag > ab, "accent is the orange, not the dominant navy");
+  const lDark = rgbToL(darkAccent);
+  ok(lDark >= 0.55 - 0.01 && lDark <= 0.7 + 0.01, `dark accent lightness clamped to 55-70% (got ${lDark.toFixed(3)})`);
+  const triplet = /^\d{1,3}, \d{1,3}, \d{1,3}$/;
+  ok([1, 2, 3, 4].every((n) => triplet.test(t.html.style.props.get(`--am-orb-${n}-rgb`))), "all four --am-orb-N-rgb set as r, g, b triplets");
+  ok(mesh.dataset.face === "b" && triplet.test(mesh.style.props.get("--am-orb-1-b")), "new colors written to the hidden face, faces flipped");
+  ok(t.logs.includes("[AppleMusic] Aura initialized") && !t.logs.some((l) => /^(ERROR|WARN)/.test(l)), "logs the init message and nothing else noisy");
+  ok(t.menu().registered && t.menu().name === "AppleMusic Settings", "profile menu item registered");
+  ok(t.html.style.props.get("--am-cover") === 'url("https://i.scdn.co/image/abc")', "LCD cover exposed as --am-cover");
+  const v = t.html.style.props;
+  ok(v.get("--am-bar-alpha") === "0.3" && v.get("--am-side-alpha") === "0.3" && v.get("--am-blur-radius") === "20px" && v.get("--am-gap") === "8px", "bar tint, sidebar tint, blur strength, panel spacing as CSS variables");
+  ok(t.html.dataset.amOutlines === "true" && t.html.dataset.amStripes === "true" && t.html.dataset.amCalmPaused === "true", "outline, stripe and calm toggles mirrored");
+  ok(t.html.dataset.amPlaying === "true", "play state mirrored");
+  t.pause();
+  ok(t.html.dataset.amPlaying === "false", "pause updates the play state");
+
+  // Same cover again: no reload, no face flip.
+  t.songchange();
+  await tick();
+  ok(mesh.dataset.face === "b", "same album does not re-crossfade");
+
+  // Startup before Spotify has a player state: setup still completes.
+  t = loadTheme({ mainRgb: "28,28,30", noPlayerState: true });
+  await tick();
+  await tick();
+  ok(t.html.style.props.has("--am-accent-rgb") && t.menu()?.registered, "setup survives isPlaying() throwing at startup");
+
+  // Appearance: the injected schemes match color.ini exactly.
+  for (const name of ["Dark", "Light"]) {
+    t = loadTheme({ stored: JSON.stringify({ appearance: name.toLowerCase() }), mainRgb: "28,28,30" });
+    const style = t.html.children.find((c) => c.id === "am-appearance");
+    ok(style && Object.entries(sections[name]).every(([k, hex]) => style.textContent.includes(`--spice-${k}: #${hex};`)), `Appearance ${name} injects every [${name}] color from color.ini`);
+  }
+  t = loadTheme({ stored: JSON.stringify({ appearance: "default" }), mainRgb: "28,28,30" });
+  ok(!t.html.children.some((c) => c.id === "am-appearance") && t.html.dataset.amAppearance === "default", "Appearance Default leaves Spicetify's scheme alone");
+
+  // Light scheme clamps to 35-50%.
+  t = loadTheme({ mainRgb: "255,255,255" });
+  await tick();
+  await tick();
+  const lLight = rgbToL(t.html.style.props.get("--am-accent-rgb"));
+  ok(t.html.dataset.amScheme === "light" && lLight >= 0.35 - 0.01 && lLight <= 0.5 + 0.01, `light accent lightness clamped to 35-50% (got ${lLight.toFixed(3)})`);
+
+  // Greyscale cover: accent falls back to the theme red (inline vars removed).
+  setCover((i) => (i % 2 ? [40, 40, 40] : [200, 200, 200]));
+  t = loadTheme({ mainRgb: "28,28,30" });
+  await tick();
+  await tick();
+  ok(!t.html.style.props.has("--am-accent-rgb"), "greyscale cover keeps the default accent");
+
+  // Saved settings are sanitized and applied before anything renders.
+  setCover(orangeCover);
+  t = loadTheme({ stored: JSON.stringify({ bar: "bottom", mesh: false, blur: false, dynamicColors: "yes" }), mainRgb: "28,28,30" });
+  ok(t.html.dataset.amBar === "bottom" && t.html.dataset.amMesh === "false" && t.html.dataset.amBlur === "false", "saved settings applied");
+  ok(t.html.dataset.amDynamicColors === "true", "non-boolean setting falls back to default");
+  t = loadTheme({ stored: "{not json", mainRgb: "28,28,30" });
+  ok(t.html.dataset.amBar === "top", "corrupt storage falls back to defaults");
+
+  // Numbers are clamped and rounded, unknown values fall back.
+  t = loadTheme({ stored: JSON.stringify({ glass: 500, radius: 7.6, auraSpeed: "fast", accent: "#123456", auraStyle: "web", font: "comic" }), mainRgb: "28,28,30" });
+  const vars = t.html.style.props;
+  ok(vars.get("--am-glass-alpha") === "0.95" && vars.get("--am-radius") === "8px" && vars.get("--am-lcd-w") === "560px", "numeric settings clamped/rounded into CSS variables");
+  ok(vars.get("--am-aura-time") === "1" && t.html.dataset.amAuraStill === "false", "invalid speed falls back to 100%");
+  ok(!vars.has("--am-custom-accent-rgb") && t.html.dataset.amAuraStyle === "web" && t.html.dataset.amFont === "apple", "unknown accent/font rejected, valid style kept");
+  ok(t.html.dataset.amHideUpsell === "true" && t.html.dataset.amAlwaysShowTime === "false", "boolean defaults mirrored as data attributes");
+
+  // Epic quality is a valid setting, mirrored for the CSS; Glow is clamped; Depth defaults on.
+  t = loadTheme({ stored: JSON.stringify({ quality: "epic", glow: 250 }), mainRgb: "28,28,30" });
+  ok(t.html.dataset.amQuality === "epic" && t.html.dataset.amDepth === "true", "Epic quality accepted, depth on by default");
+  t.menu().onClick();
+  const glowRow = (function find(n) { return n.dataset?.key === "glow" ? n : n.children.map(find).find(Boolean); })(t.modal().content);
+  ok(glowRow && glowRow.children[1].children[1].textContent === "100%", "Glow clamped to 100%");
+
+  // Settings modal: every schema key has a row; each control type applies live and persists.
+  t = loadTheme({ mainRgb: "28,28,30" });
+  await tick();
+  t.menu().onClick();
+  const content = t.modal().content;
+  const rows = {};
+  const walk = (n) => (n.dataset?.key ? (rows[n.dataset.key] = n) : n.children.forEach(walk));
+  walk(content);
+  const saved = () => JSON.parse(t.store.get("am_theme_settings"));
+  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 30, `modal shows all 30 settings (got ${Object.keys(rows).length})`);
+  const control = (key) => rows[key].children[1];
+  const meshSwitch = control("mesh");
+  meshSwitch.click();
+  ok(t.html.dataset.amMesh === "false" && meshSwitch.getAttribute("aria-checked") === "false", "mesh switch applies live");
+  ok(saved().mesh === false, "mesh switch persisted");
+  const [, bottomBtn] = control("bar").children;
+  bottomBtn.click();
+  ok(t.html.dataset.amBar === "bottom" && bottomBtn.getAttribute("aria-checked") === "true", "bar position applies live");
+  const [range, readout] = control("glass").children;
+  range.value = "30";
+  range.fire("input");
+  ok(t.html.style.props.get("--am-glass-alpha") === "0.3" && readout.textContent === "30%", "slider applies while dragging");
+  ok(saved().glass === 20, "slider not saved until released");
+  range.fire("change");
+  ok(saved().glass === 30, "slider saved on release");
+  const speed = control("auraSpeed").children[0];
+  speed.value = "0";
+  speed.fire("input");
+  ok(t.html.dataset.amAuraStill === "true", "speed 0% pauses the blobs");
+  const pink = control("accent").children.find((b) => b.getAttribute("aria-label") === "Pink");
+  pink.click();
+  ok(t.html.style.props.get("--am-custom-accent-rgb") === "255, 55, 95" && pink.getAttribute("aria-checked") === "true", "accent swatch applies");
+  control("auraStyle").children[3].click();
+  ok(t.html.dataset.amAuraStyle === "blobs", "aura style applies live");
+  const reset = content.children[content.children.length - 1];
+  reset.click();
+  ok(t.html.dataset.amMesh === "true" && t.html.dataset.amBar === "top" && !t.html.style.props.has("--am-custom-accent-rgb") && saved().glass === 20, "reset restores defaults");
+  ok(content.children.length === 9, "reset redraws the panel");
+
+  console.log(`All ${passed} checks passed.`);
+})().catch((e) => {
+  console.error("FAIL:", e.message);
+  process.exit(1);
+});

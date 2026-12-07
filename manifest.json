@@ -1,0 +1,11 @@
+{
+  "name": "Apple",
+  "description": "1:1 macOS Apple Music look for Spotify with Dark/Light modes, zero-lag dynamic album-art blur and full Spicy Lyrics support.",
+  "preview": "preview.png",
+  "readme": "README.md",
+  "usercss": "user.css",
+  "schemes": "color.ini",
+  "include": ["https://cdn.jsdelivr.net/gh/RealIcy/spicetify-apple-theme@main/theme.js"],
+  "authors": [{ "name": "Rain", "url": "https://github.com/RealIcy" }],
+  "tags": ["apple-music", "macos", "dark", "light", "minimal", "blur"]
+}
