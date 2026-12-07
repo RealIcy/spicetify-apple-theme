@@ -33,7 +33,7 @@
 ### Option 1: Spicetify Marketplace (easiest)
 
 1. Install [Spicetify](https://spicetify.app) and the [Marketplace](https://github.com/spicetify/marketplace).
-2. In Spotify, open **Marketplace → Themes**, search for **AppleMusic**, and click **Install**.
+2. In Spotify, open **Marketplace → Themes**, search for **Apple**, and click **Install**.
 3. Pick **Dark** or **Light** in the scheme dropdown. You can also switch later from inside the theme.
 
 ### Option 2: Manual install
