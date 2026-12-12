@@ -20,7 +20,8 @@ const ok = (cond, msg) => {
 
 const manifestText = read("manifest.json");
 const manifest = JSON.parse(manifestText);
-ok(manifest.name === "AppleMusic" && manifest.usercss === "user.css" && manifest.schemes === "color.ini", "manifest fields");
+ok(typeof manifest.name === "string" && manifest.name.trim() && manifest.usercss === "user.css" && manifest.schemes === "color.ini", "manifest fields");
+ok(manifest.include.every((u) => !u.includes("USERNAME")), "manifest include URL filled in");
 ok(!/,\s*[}\]]/.test(manifestText), "manifest has no trailing commas");
 
 const ini = read("color.ini");
@@ -36,6 +37,14 @@ for (const line of ini.split(/\r?\n/)) {
 ok(sections.Dark && sections.Light, "color.ini has [Dark] and [Light]");
 ok(Object.values(sections).every((s) => Object.values(s).every((v) => /^[0-9A-Fa-f]{6}$/.test(v))), "color.ini values are 6-digit hex");
 
+// theme.js may be served without a charset: plain ASCII displays right everywhere.
+ok(!/[^\x00-\x7f]/.test(read("theme.js")), "theme.js is ASCII-only (non-ASCII text uses \\u escapes)");
+
+// The shipped counter address: https on workers.dev, and the README badge reads the same Worker.
+const installUrl = read("theme.js").match(/const INSTALL_URL = "([^"]*)";/)[1];
+ok(/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/install$/.test(installUrl), "INSTALL_URL is an https workers.dev address");
+ok(read("README.md").includes(encodeURIComponent(installUrl.replace(/\/install$/, "/badge"))), "README badge reads the same counter");
+
 const css = read("user.css");
 const flat = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/"[^"]*"/g, '""');
 let depth = 0;
@@ -45,7 +54,9 @@ for (const ch of flat) {
   assert.ok(depth >= 0, "user.css closes a brace it never opened");
 }
 ok(depth === 0, "user.css braces balanced");
-ok(css.trimStart().startsWith('@import url("https://rsms.me/inter/inter.css");'), "Inter @import first");
+// The only remote CSS: Inter, pinned to an exact npm version (immutable once published).
+ok(/^@import url\("https:\/\/cdn\.jsdelivr\.net\/npm\/@fontsource-variable\/inter@\d+\.\d+\.\d+\/index\.css"\);/.test(css.trimStart()), "Inter @import first, pinned to an exact version");
+ok((css.match(/@import/g) || []).length === 1, "no other remote CSS");
 
 const rules = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), decl: m[2] }));
 const rootRules = rules.filter((r) => r.sel.split(",").some((s) => /\.Root__(top-container|main-view)\s*$/.test(s.trim())));
@@ -108,8 +119,14 @@ const canvasCtx = {
   getImageData: () => ({ data: coverPixels }),
 };
 
-function loadTheme({ stored, mainRgb, noPlayerState }) {
+function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked }) {
   const store = new Map(stored === undefined ? [] : [["am_theme_settings", stored]]);
+  if (counted) store.set("am_install_counted", "1");
+  if (asked) store.set("am_install_asked", "1");
+  const keyListeners = new Set();
+  // The install-count delay (3 s) is held so tests can run it on demand.
+  const later = [];
+  const pings = [];
   const html = makeEl("html");
   const body = makeEl("body");
   const events = {};
@@ -119,7 +136,8 @@ function loadTheme({ stored, mainRgb, noPlayerState }) {
   const logs = [];
   const ctx = {
     console: { info: (m) => logs.push(m), log: (m) => logs.push(m), error: (m) => logs.push("ERROR " + m), warn: (m) => logs.push("WARN " + m) },
-    setTimeout,
+    setTimeout: (fn, ms) => (ms >= 3000 ? later.push(fn) : setTimeout(fn, ms)),
+    fetch: (url, opts) => (pings.push({ url, opts }), Promise.resolve({ ok: true })),
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
     getComputedStyle: () => ({ getPropertyValue: () => mainRgb }),
     Image: class {
@@ -134,7 +152,8 @@ function loadTheme({ stored, mainRgb, noPlayerState }) {
       hidden: false,
       getElementById: (id) => body.children.find((c) => c.id === id) || null,
       createElement: makeEl,
-      addEventListener() {},
+      addEventListener: (type, fn) => type === "keydown" && keyListeners.add(fn),
+      removeEventListener: (type, fn) => keyListeners.delete(fn),
     },
     Spicetify: {
       Player: {
@@ -160,8 +179,10 @@ function loadTheme({ stored, mainRgb, noPlayerState }) {
     },
   };
   ctx.window = ctx;
-  vm.runInNewContext(read("theme.js"), ctx);
-  return { html, body, store, ctx, logs, songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
+  // Tests run against the placeholder counter address unless they pass their own.
+  const src = read("theme.js").replace(/const INSTALL_URL = "[^"]*";/, `const INSTALL_URL = "${installUrl || "https://applemusic-installs.YOUR-SUBDOMAIN.workers.dev/install"}";`);
+  vm.runInNewContext(src, ctx);
+  return { html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -211,6 +232,68 @@ const rgbToL = (rgb) => {
   await tick();
   await tick();
   ok(t.html.style.props.has("--am-accent-rgb") && t.menu()?.registered, "setup survives isPlaying() throwing at startup");
+
+  // Install count: nothing is sent before the one-time question is answered;
+  // Allow sends one empty POST, once per computer; Don't Allow / Escape send nothing.
+  const URL_ = "https://installs.example.workers.dev/install";
+  const consent = (tt) => tt.body.children.find((c) => c.id === "am-consent" && !c.removed);
+  const button = (tt, cls) => consent(tt).children[0].children.find((c) => c.className === "am-consent-buttons").children.find((b) => b.className === cls);
+  t.runLater();
+  ok(t.pings.length === 0 && !consent(t), "placeholder URL: no question, nothing sent");
+
+  t = loadTheme({ mainRgb: "28,28,30", installUrl: URL_ });
+  await tick();
+  t.runLater();
+  ok(consent(t) && t.pings.length === 0, "first run: the question is shown, nothing sent yet");
+  const card = consent(t).children[0];
+  ok(card.getAttribute("role") === "dialog" && card.getAttribute("aria-modal") === "true", "the question is an accessible modal dialog");
+  const policy = card.children.find((c) => c.className === "am-consent-note").children[0];
+  ok(policy.href === "https://github.com/RealIcy/spicetify-apple-theme/blob/main/PRIVACY.md" && policy.rel === "noopener noreferrer", "links the privacy policy safely");
+  button(t, "am-consent-allow").click();
+  await tick();
+  const ping = t.pings[0];
+  ok(t.pings.length === 1 && ping.url === URL_ && ping.opts.method === "POST" && ping.opts.body === undefined && ping.opts.credentials === "omit", "Allow: one empty POST, no body, no cookies");
+  ok(!consent(t) && t.store.get("am_install_asked") === "1" && t.store.get("am_install_counted") === "1" && t.html.dataset.amCountInstall === "true", "answer and count remembered, question closed");
+
+  t = loadTheme({ mainRgb: "28,28,30", installUrl: URL_ });
+  await tick();
+  t.runLater();
+  button(t, "am-consent-deny").click();
+  await tick();
+  ok(t.pings.length === 0 && !consent(t) && t.store.get("am_install_asked") === "1" && t.html.dataset.amCountInstall === "false", "Don't Allow: nothing sent, remembered");
+
+  t = loadTheme({ mainRgb: "28,28,30", installUrl: URL_ });
+  await tick();
+  t.runLater();
+  [...t.keyListeners].forEach((fn) => fn({ key: "Escape", stopPropagation() {} }));
+  await tick();
+  ok(t.pings.length === 0 && !consent(t) && t.html.dataset.amCountInstall === "false" && t.keyListeners.size === 0, "Escape means Don't Allow");
+
+  t = loadTheme({ stored: JSON.stringify({ countInstall: false }), mainRgb: "28,28,30", installUrl: URL_, asked: true });
+  await tick();
+  t.runLater();
+  ok(t.pings.length === 0 && !consent(t), "answered no: never asked again, nothing sent");
+  t.menu().onClick();
+  const rowsP = {};
+  (function walk(n) { if (n.dataset?.key) rowsP[n.dataset.key] = n; else n.children.forEach(walk); })(t.modal().content);
+  rowsP.countInstall.children[1].click();
+  await tick();
+  ok(t.pings.length === 1, "turning Count my install on later in Settings sends it then");
+
+  // Reset to defaults never changes the privacy answer.
+  t = loadTheme({ stored: JSON.stringify({ countInstall: false, glass: 60 }), mainRgb: "28,28,30", installUrl: URL_, asked: true });
+  await tick();
+  t.menu().onClick();
+  const resetBtn = t.modal().content.children[t.modal().content.children.length - 1];
+  resetBtn.click();
+  await tick();
+  const after = JSON.parse(t.store.get("am_theme_settings"));
+  ok(after.countInstall === false && after.glass === 20 && t.pings.length === 0, "Reset keeps Don't Allow (and sends nothing)");
+
+  t = loadTheme({ mainRgb: "28,28,30", installUrl: URL_, asked: true, counted: true });
+  await tick();
+  t.runLater();
+  ok(t.pings.length === 0 && !consent(t), "never pings twice on the same computer");
 
   // Appearance: the injected schemes match color.ini exactly.
   for (const name of ["Dark", "Light"]) {
@@ -267,7 +350,7 @@ const rgbToL = (rgb) => {
   const walk = (n) => (n.dataset?.key ? (rows[n.dataset.key] = n) : n.children.forEach(walk));
   walk(content);
   const saved = () => JSON.parse(t.store.get("am_theme_settings"));
-  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 30, `modal shows all 30 settings (got ${Object.keys(rows).length})`);
+  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 31, `modal shows all 31 settings (got ${Object.keys(rows).length})`);
   const control = (key) => rows[key].children[1];
   const meshSwitch = control("mesh");
   meshSwitch.click();
@@ -295,7 +378,7 @@ const rgbToL = (rgb) => {
   const reset = content.children[content.children.length - 1];
   reset.click();
   ok(t.html.dataset.amMesh === "true" && t.html.dataset.amBar === "top" && !t.html.style.props.has("--am-custom-accent-rgb") && saved().glass === 20, "reset restores defaults");
-  ok(content.children.length === 9, "reset redraws the panel");
+  ok(content.children.length === 11, "reset redraws the panel");
 
   console.log(`All ${passed} checks passed.`);
 })().catch((e) => {

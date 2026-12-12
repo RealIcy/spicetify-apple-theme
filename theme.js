@@ -126,6 +126,7 @@
     font: { def: "apple", options: ["apple", "spotify"] },
     stripes: { def: true },
     hideUpsell: { def: true },
+    countInstall: { def: false }, // nothing is sent until the user says yes
   };
 
   let tries = 0;
@@ -292,6 +293,109 @@
     Spicetify.Player.addEventListener("songchange", update);
     Spicetify.Player.addEventListener("onplaypause", syncPlaying);
     waitForTrack();
+    setTimeout(startInstallCount, 3000); // once the app is on screen
+  }
+
+  /* ----------------------------------------------------------- install count */
+
+  // So the author can show how many people use the theme. Nothing is sent
+  // until the user answers a one-time question; if they allow it, Spotify
+  // sends one empty "installed" request, once per computer. It carries no
+  // data. The server uses only the connection's address, scrambled with a
+  // secret key and deleted within a day, so one connection can't fake many
+  // installs (analytics/worker.js, PRIVACY.md). While INSTALL_URL is the
+  // placeholder, there is no question and nothing is sent.
+  const INSTALL_URL = "https://applemusic-installs.realicy.workers.dev/install";
+  const PRIVACY_URL = "https://github.com/RealIcy/spicetify-apple-theme/blob/main/PRIVACY.md";
+  const COUNTED_KEY = "am_install_counted";
+  const ASKED_KEY = "am_install_asked";
+
+  const installCountReady = () => !INSTALL_URL.includes("YOUR-SUBDOMAIN");
+
+  function startInstallCount() {
+    try {
+      if (!installCountReady()) return;
+      if (localStorage.getItem(ASKED_KEY)) countInstall();
+      else askInstallConsent();
+    } catch {
+      // storage blocked: ask nothing, send nothing
+    }
+  }
+
+  // The one-time question, in the theme's own style. Escape means Don't Allow.
+  function askInstallConsent() {
+    if (document.getElementById("am-consent")) return;
+    const overlay = el("div", "am-consent");
+    overlay.id = "am-consent";
+    const card = el("div", "am-consent-card");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "am-consent-title");
+    const title = el("h2", "am-consent-title", "Count this install?");
+    title.id = "am-consent-title";
+    const intro = el("p", "am-consent-text", "The theme's creator would like to know how many people use AppleMusic. If you allow it, Spotify sends one empty \u201Cinstalled\u201D signal, once.");
+    const list = el("ul", "am-consent-list");
+    for (const line of [
+      "Nothing about you is sent: no name, Spotify account, songs or settings.",
+      "To stop fake installs, the server turns your internet address into a scrambled code that can't be reversed, and deletes it within a day. The address itself is never stored.",
+      "All that's kept is how many installs there were each day.",
+    ]) {
+      list.appendChild(el("li", "", line));
+    }
+    const note = el("p", "am-consent-note", "You can change this anytime in AppleMusic Settings \u2192 Privacy. ");
+    const link = el("a", "am-consent-link", "Privacy policy");
+    link.href = PRIVACY_URL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    note.appendChild(link);
+    const deny = el("button", "am-consent-deny", "Don't Allow");
+    const allow = el("button", "am-consent-allow", "Allow");
+    deny.type = allow.type = "button";
+    const buttons = el("div", "am-consent-buttons");
+    buttons.append(deny, allow);
+    card.append(title, intro, list, note, buttons);
+    overlay.appendChild(card);
+
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      set("countInstall", false);
+    };
+    overlay.close = () => {
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+    };
+    deny.addEventListener("click", () => set("countInstall", false));
+    allow.addEventListener("click", () => set("countInstall", true));
+    document.addEventListener("keydown", onKey, true);
+    document.body.appendChild(overlay);
+    allow.focus?.();
+  }
+
+  // Any answer (the question, or the Settings switch) counts as answered.
+  function answerInstallCount() {
+    document.getElementById("am-consent")?.close();
+    try {
+      localStorage.setItem(ASKED_KEY, "1");
+    } catch {
+      // storage blocked: nothing is sent anyway
+    }
+    countInstall();
+  }
+
+  function countInstall() {
+    try {
+      if (!settings.countInstall || !installCountReady() || !localStorage.getItem(ASKED_KEY) || localStorage.getItem(COUNTED_KEY)) return;
+      fetch(INSTALL_URL, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" })
+        .then((res) => {
+          if (res.ok) localStorage.setItem(COUNTED_KEY, "1"); // counted: never again on this computer
+        })
+        .catch(() => {
+          // offline or blocked: try again next launch
+        });
+    } catch {
+      // no fetch or storage: skip
+    }
   }
 
   // Calm when paused: the aura eases to a slow drift (CSS blobs stop).
@@ -1163,7 +1267,7 @@
     return true;
   }
 
-  /* ----------------------------------------------------------- cover → colors */
+  /* ----------------------------------------------------------- cover -> colors */
 
   // large: the 300px cover for the LCD; otherwise the smallest, plenty for sampling.
   function artUrl(large) {
@@ -1250,7 +1354,7 @@
       sampler.drawImage(img, 0, 0, SAMPLE, SAMPLE);
       const px = sampler.getImageData(0, 0, SAMPLE, SAMPLE).data; // throws if CORS-tainted
 
-      // Bucket by hue sector (30°) and lightness band, so each bucket is one
+      // Bucket by hue sector (30 degrees) and lightness band, so each bucket is one
       // distinct tone; greys get their own lightness-only buckets.
       const buckets = new Map();
       for (let i = 0; i < px.length; i += 4) {
@@ -1308,7 +1412,7 @@
       return;
     }
     const light = html.dataset.amScheme === "light";
-    // Readability guardrail: dark 55–70% lightness, light 35–50%.
+    // Readability guardrail: dark 55-70% lightness, light 35-50%.
     const l = light ? clamp(tone.l, 0.35, 0.5) : clamp(tone.l, 0.55, 0.7);
     const [r, g, b] = hslToRgb(tone.h, clamp(tone.s, 0.45, 0.9), l);
     html.style.setProperty("--am-accent-rgb", `${r}, ${g}, ${b}`);
@@ -1414,6 +1518,9 @@
       ["stripes", "Striped track lists", "Alternate row shading in playlists and albums."],
       ["hideUpsell", "Hide upgrade buttons", "Premium and app download prompts."],
     ]],
+    ["Privacy", [
+      ["countInstall", "Count my install", "One empty \"installed\" signal, once. Your address is only used scrambled, and deleted within a day. See the privacy policy on GitHub."],
+    ]],
   ];
 
   function openSettings() {
@@ -1433,7 +1540,8 @@
     const reset = el("button", "am-settings-reset", "Reset to defaults");
     reset.type = "button";
     reset.addEventListener("click", () => {
-      for (const [key, spec] of Object.entries(SCHEMA)) settings[key] = spec.def;
+      // The privacy answer isn't a look setting: Reset never changes it.
+      for (const [key, spec] of Object.entries(SCHEMA)) if (key !== "countInstall") settings[key] = spec.def;
       saveSettings();
       refresh();
       root.replaceChildren(...panel(root)); // redraw the controls at their defaults
@@ -1446,6 +1554,7 @@
     settings[key] = value;
     saveSettings();
     if (value === true && (key === "dynamicColors" || key === "mesh")) refresh();
+    if (key === "countInstall") answerInstallCount();
   }
 
   function control(key, label, extra) {

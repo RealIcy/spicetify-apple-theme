@@ -8,6 +8,7 @@
 ![Spotify](https://img.shields.io/badge/Spotify-1.2.x%E2%80%931.3.x-1db954?style=flat-square)
 ![Schemes](https://img.shields.io/badge/schemes-Dark%20%7C%20Light-fa243c?style=flat-square)
 ![Spicy Lyrics](https://img.shields.io/badge/Spicy%20Lyrics-compatible-ff375f?style=flat-square)
+![Installs](https://img.shields.io/endpoint?url=https%3A%2F%2Fapplemusic-installs.realicy.workers.dev%2Fbadge&style=flat-square&cacheSeconds=600)
 
 ![AppleMusic theme preview, Light and Dark](preview.png)
 
@@ -131,6 +132,7 @@ Epic switches to WebGL 2 on your dedicated GPU and falls back gracefully if some
 | | Font | **SF Pro / Inter** or Spotify's own font. |
 | | Striped track lists | Alternate row shading in playlists and albums. |
 | | Hide upgrade buttons | Hides Premium and app download prompts. |
+| Privacy | Count my install | Off until you answer the one-time prompt. When on, one empty "installed" signal is sent, once per computer. See the [privacy policy](PRIVACY.md). |
 
 **Reset to defaults** is at the bottom of the panel. The theme also respects your system's **Reduce motion** setting.
 
@@ -144,6 +146,19 @@ Edit `color.ini` to change any color of either scheme. Besides Spicetify's stand
 - `aura`: the base color under the background.
 
 Run `spicetify apply` afterwards.
+
+## Privacy
+
+**The theme asks before sending anything, and never sends anything about you.**
+
+The installs badge at the top counts people who chose to be counted:
+- **You're asked once.** The first time the theme runs, a "Count this install?" prompt explains what happens. **Don't Allow** (or Escape) means nothing is ever sent.
+- **If you allow it,** Spotify sends one empty "installed" request, once per computer. It contains no name, account, songs, settings or cookies.
+- **Your internet address is only used scrambled.** To stop fake installs, the server turns it into a one-way code with a secret key and today's date. That code lets each connection count at most 3 installs a day, and it's deleted when the day ends. The address itself is never stored or logged.
+- **Only the number of installs per day is kept.**
+- **You can change your mind** any time in **AppleMusic Settings → Privacy → Count my install**.
+
+Full details: **[Privacy policy](PRIVACY.md)**. The server's code is public: [`analytics/worker.js`](analytics/worker.js).
 
 ## Spicy Lyrics
 
@@ -206,6 +221,7 @@ Spotify only plays the Canvas while the **Now Playing** panel is open. Some vide
 
 ```sh
 node tests/check.js
+node analytics/test.mjs   # install counter: abuse limits, on a real SQLite database (Node 22.5+)
 ```
 
 Audits the release rules and runs `theme.js` against a stubbed Spotify to test:
@@ -231,7 +247,7 @@ Free to use, **not** free to copy. You can install and use AppleMusic for person
   - the [Kawarp](https://github.com/better-lyrics/kawarp) warp used by Spicy Lyrics.
 
   All shader code here is original.
-- [Inter](https://rsms.me/inter/) by Rasmus Andersson.
+- [Inter](https://rsms.me/inter/) by Rasmus Andersson (OFL), served from a pinned [Fontsource](https://fontsource.org) release.
 - Built on [Spicetify](https://spicetify.app).
 
 ---

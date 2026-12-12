@@ -1,0 +1,17 @@
+name = "applemusic-installs"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# No request logs or traces are kept.
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "applemusic-installs"
+database_id = "57d700d2-ab92-4a91-89fb-bfb8c6c69a79"
+
+# Once an hour: post installs that the 1-message-a-minute Discord limit held back.
+[triggers]
+crons = ["0 * * * *"]

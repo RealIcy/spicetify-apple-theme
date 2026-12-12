@@ -39,7 +39,7 @@ copied.
 4. Third-party material
 
    This license covers only the original work in this repository. Inter is
-   loaded from rsms.me under the SIL Open Font License. "Apple Music" and
+   loaded from jsDelivr (npm package @fontsource-variable/inter) under the SIL Open Font License. "Apple Music" and
    "macOS" are trademarks of Apple Inc. "Spotify" is a trademark of
    Spotify AB. This project is not affiliated with, endorsed by, or sponsored
    by either company.
