@@ -1018,7 +1018,7 @@ body,
   backdrop-filter: var(--am-blur);
 }
 
-:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.GenericModal, .main-trackCreditsModal-container, .main-trackCreditsModalV2-container, .spicetify-popup, .am-consent-card) {
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.GenericModal, .main-trackCreditsModal-container, .main-trackCreditsModalV2-container, .spicetify-popup, .am-consent) {
   background-color: rgba(var(--am-glass-rgb), 0.72) !important;
   -webkit-backdrop-filter: var(--am-blur);
   backdrop-filter: var(--am-blur);
@@ -1275,27 +1275,31 @@ body,
   transition: transform var(--am-dur) var(--am-ease);
 }
 
-/* The one-time install-count question (theme.js builds #am-consent): the same
-   card look as the settings panel, above everything until it's answered. */
+/* The one-time install-count question: a native <dialog> (theme.js opens it
+   with showModal(), in the browser's top layer), centered in the window with
+   the same card look as the settings panel. */
 .am-consent {
   position: fixed;
   inset: 0;
-  z-index: 2147483000;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background-color: rgba(var(--spice-rgb-shadow), 0.45);
-}
-
-.am-consent-card {
   box-sizing: border-box;
-  width: min(440px, 100%);
+  width: min(440px, calc(100vw - 48px));
+  max-width: none;
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  margin: auto;
   padding: 24px 24px 20px;
+  overflow: auto;
+  border: 0;
   border-radius: var(--am-radius-lg);
   background-color: var(--spice-main-elevated);
   box-shadow: var(--am-shadow-pop);
   color: var(--spice-text);
   font-family: var(--am-font);
+}
+
+/* 45% black: a plain color, since the backdrop can't rely on theme variables everywhere. */
+.am-consent::backdrop {
+  background-color: #00000073;
 }
 
 .am-consent-title {
