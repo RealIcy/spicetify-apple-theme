@@ -322,14 +322,14 @@
     }
   }
 
-  // The one-time question, in the theme's own style. Escape means Don't Allow.
+  // The one-time question, in the theme's own style. A native <dialog> opened
+  // with showModal() sits in the browser's top layer: always centered in the
+  // window, above everything, untouched by Spotify's layout, and focusing it
+  // never scrolls the app. Escape ("cancel") means Don't Allow.
   function askInstallConsent() {
     if (document.getElementById("am-consent")) return;
-    const overlay = el("div", "am-consent");
-    overlay.id = "am-consent";
-    const card = el("div", "am-consent-card");
-    card.setAttribute("role", "dialog");
-    card.setAttribute("aria-modal", "true");
+    const card = el("dialog", "am-consent");
+    card.id = "am-consent";
     card.setAttribute("aria-labelledby", "am-consent-title");
     const title = el("h2", "am-consent-title", "Count this install?");
     title.id = "am-consent-title";
@@ -354,27 +354,29 @@
     const buttons = el("div", "am-consent-buttons");
     buttons.append(deny, allow);
     card.append(title, intro, list, note, buttons);
-    overlay.appendChild(card);
 
-    const onKey = (e) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
+    card.addEventListener("cancel", (e) => {
+      e.preventDefault(); // we close it ourselves, after saving the answer
       set("countInstall", false);
-    };
-    overlay.close = () => {
-      document.removeEventListener("keydown", onKey, true);
-      overlay.remove();
-    };
+    });
     deny.addEventListener("click", () => set("countInstall", false));
     allow.addEventListener("click", () => set("countInstall", true));
-    document.addEventListener("keydown", onKey, true);
-    document.body.appendChild(overlay);
-    allow.focus?.();
+    document.body.appendChild(card);
+    try {
+      card.showModal();
+    } catch {
+      card.setAttribute("open", ""); // no showModal: still shown, fixed in place by user.css
+    }
+    allow.focus?.({ preventScroll: true });
   }
 
   // Any answer (the question, or the Settings switch) counts as answered.
   function answerInstallCount() {
-    document.getElementById("am-consent")?.close();
+    const dialog = document.getElementById("am-consent");
+    if (dialog) {
+      dialog.close?.();
+      dialog.remove();
+    }
     try {
       localStorage.setItem(ASKED_KEY, "1");
     } catch {

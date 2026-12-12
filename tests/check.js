@@ -237,7 +237,7 @@ const rgbToL = (rgb) => {
   // Allow sends one empty POST, once per computer; Don't Allow / Escape send nothing.
   const URL_ = "https://installs.example.workers.dev/install";
   const consent = (tt) => tt.body.children.find((c) => c.id === "am-consent" && !c.removed);
-  const button = (tt, cls) => consent(tt).children[0].children.find((c) => c.className === "am-consent-buttons").children.find((b) => b.className === cls);
+  const button = (tt, cls) => consent(tt).children.find((c) => c.className === "am-consent-buttons").children.find((b) => b.className === cls);
   t.runLater();
   ok(t.pings.length === 0 && !consent(t), "placeholder URL: no question, nothing sent");
 
@@ -245,8 +245,8 @@ const rgbToL = (rgb) => {
   await tick();
   t.runLater();
   ok(consent(t) && t.pings.length === 0, "first run: the question is shown, nothing sent yet");
-  const card = consent(t).children[0];
-  ok(card.getAttribute("role") === "dialog" && card.getAttribute("aria-modal") === "true", "the question is an accessible modal dialog");
+  const card = consent(t);
+  ok(card.tagName === "DIALOG" && card.getAttribute("aria-labelledby") === "am-consent-title" && card.getAttribute("open") === "", "the question is a native dialog (shown with open where showModal is missing)");
   const policy = card.children.find((c) => c.className === "am-consent-note").children[0];
   ok(policy.href === "https://github.com/RealIcy/spicetify-apple-theme/blob/main/PRIVACY.md" && policy.rel === "noopener noreferrer", "links the privacy policy safely");
   button(t, "am-consent-allow").click();
@@ -265,9 +265,10 @@ const rgbToL = (rgb) => {
   t = loadTheme({ mainRgb: "28,28,30", installUrl: URL_ });
   await tick();
   t.runLater();
-  [...t.keyListeners].forEach((fn) => fn({ key: "Escape", stopPropagation() {} }));
+  let prevented = false;
+  consent(t).listeners.cancel({ preventDefault: () => (prevented = true) });
   await tick();
-  ok(t.pings.length === 0 && !consent(t) && t.html.dataset.amCountInstall === "false" && t.keyListeners.size === 0, "Escape means Don't Allow");
+  ok(prevented && t.pings.length === 0 && !consent(t) && t.html.dataset.amCountInstall === "false", "Escape (the dialog's cancel) means Don't Allow");
 
   t = loadTheme({ stored: JSON.stringify({ countInstall: false }), mainRgb: "28,28,30", installUrl: URL_, asked: true });
   await tick();

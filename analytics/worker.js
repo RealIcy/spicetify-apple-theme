@@ -64,6 +64,25 @@ export default {
       return new Response(null, { status: 204, headers: HEADERS });
     }
 
+    // The bare address: a plain-text note for anyone who finds it in theme.js.
+    if (request.method === "GET" && pathname === "/") {
+      const installs = await total(env);
+      const text = [
+        "AppleMusic for Spicetify: install counter",
+        "",
+        `Installs so far: ${installs.toLocaleString("en-US")}`,
+        "",
+        "It only counts installs from people who choose Allow in the theme's",
+        "one-time prompt, and it stores nothing about anyone: only the number",
+        "of installs per day.",
+        "",
+        "Privacy policy: https://github.com/RealIcy/spicetify-apple-theme/blob/main/PRIVACY.md",
+        "Theme: https://github.com/RealIcy/spicetify-apple-theme",
+        "",
+      ].join("\n");
+      return new Response(text, { headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+    }
+
     if (request.method === "GET" && (pathname === "/badge" || pathname === "/stats")) {
       const installs = await total(env);
       const body =
