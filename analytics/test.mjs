@@ -143,6 +143,9 @@ assert.equal(rows("minute:").length, 0, "minute tallies deleted");
 assert(posts.length < 60, "Discord not spammed");
 assert.deepEqual(await (await w1.fetch(new Request("https://w.example/badge"), env, ctx)).json(), { schemaVersion: 1, label: "installs", message: "1,001", color: "fa243c" });
 assert.equal((await w1.fetch(new Request("https://w.example/install"), env, ctx)).status, 404);
+const home = await w1.fetch(new Request("https://w.example/"), env, ctx);
+const homeText = await home.text();
+assert(home.status === 200 && home.headers.get("Content-Type").startsWith("text/plain") && homeText.includes("Installs so far: 1,001") && homeText.includes("PRIVACY.md"), "the bare address explains itself");
 assert.equal((await w1.fetch(new Request("https://w.example/stats?x=1'; DROP TABLE counters;--"), env, ctx)).status, 200);
 
 console.log("ALL ATTACK CHECKS PASSED");
