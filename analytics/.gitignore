@@ -1,0 +1,6 @@
+# Local Wrangler state and secrets: never commit these.
+# (.dev.vars would hold a local copy of the Discord webhook.)
+.dev.vars*
+.env*
+.wrangler/
+node_modules/

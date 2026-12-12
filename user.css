@@ -1,4 +1,4 @@
-@import url("https://rsms.me/inter/inter.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.0/index.css");
 
 /* ==========================================================================
    AppleMusic for Spicetify
@@ -33,7 +33,7 @@
 :root {
   --am-enable-blur: 1;
 
-  --am-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+  --am-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter Variable", "Inter", sans-serif;
   --am-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --am-dur: 0.32s;
   --am-dur-color: 1.2s;
@@ -1018,7 +1018,7 @@ body,
   backdrop-filter: var(--am-blur);
 }
 
-:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.GenericModal, .main-trackCreditsModal-container, .main-trackCreditsModalV2-container, .spicetify-popup) {
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.GenericModal, .main-trackCreditsModal-container, .main-trackCreditsModalV2-container, .spicetify-popup, .am-consent-card) {
   background-color: rgba(var(--am-glass-rgb), 0.72) !important;
   -webkit-backdrop-filter: var(--am-blur);
   backdrop-filter: var(--am-blur);
@@ -1273,6 +1273,106 @@ body,
   font-weight: 600;
   cursor: pointer;
   transition: transform var(--am-dur) var(--am-ease);
+}
+
+/* The one-time install-count question (theme.js builds #am-consent): the same
+   card look as the settings panel, above everything until it's answered. */
+.am-consent {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background-color: rgba(var(--spice-rgb-shadow), 0.45);
+}
+
+.am-consent-card {
+  box-sizing: border-box;
+  width: min(440px, 100%);
+  padding: 24px 24px 20px;
+  border-radius: var(--am-radius-lg);
+  background-color: var(--spice-main-elevated);
+  box-shadow: var(--am-shadow-pop);
+  color: var(--spice-text);
+  font-family: var(--am-font);
+}
+
+.am-consent-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.am-consent-text,
+.am-consent-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--spice-subtext);
+}
+
+.am-consent-list {
+  margin: 12px 0;
+  padding: 12px 14px 12px 30px;
+  border-radius: 10px;
+  background-color: var(--am-lcd-bg);
+  box-shadow: inset 0 0 0 1px var(--am-hairline);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.am-consent-list li + li {
+  margin-top: 6px;
+}
+
+.am-consent-link {
+  color: var(--am-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.am-consent-link:hover {
+  text-decoration: underline;
+}
+
+.am-consent-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.am-consent-buttons button {
+  padding: 7px 18px;
+  border: 0;
+  border-radius: var(--am-radius-pill);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-consent-deny {
+  background-color: var(--am-fill-hover);
+  color: var(--spice-text);
+}
+
+.am-consent-allow {
+  background-color: var(--am-accent);
+  color: var(--am-on-accent);
+}
+
+.am-consent-buttons button:active {
+  transform: scale(var(--am-press));
+}
+
+.am-consent-buttons button:focus-visible,
+.am-consent-link:focus-visible {
+  outline: 2px solid var(--am-accent);
+  outline-offset: 2px;
 }
 
 /* --------------------------------------------------------------------------
