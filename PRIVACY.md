@@ -8,6 +8,7 @@
 - The theme asks you **once**. Nothing is sent unless you choose **Allow**.
 - If you allow it, your Spotify sends **one empty request, once per computer**, so the creator can see how many people use the theme.
 - What's kept is the **number of installs per day**. Nothing that identifies you is stored.
+- **Find missing lyrics** is a separate setting that is **off unless you turn it on**. While on, it looks songs up on LRCLIB, a lyrics database not run by the theme's creator.
 
 ## When the theme sends something, and what
 
@@ -44,12 +45,25 @@ Request logging is turned off.
 
 The server's complete code is public: [`analytics/worker.js`](analytics/worker.js).
 
+## Find missing lyrics (optional, off by default)
+
+If you turn on **AppleMusic Settings → Lyrics → Find missing lyrics**, the theme looks up lyrics for songs Spotify has none for.
+
+- **When:** only while Spotify's lyrics page is open, and only for a song Spotify shows no lyrics for.
+- **What is sent:** the song's **title, artist, album and length**, in one HTTPS request to [lrclib.net](https://lrclib.net). No cookies, no account, no identifier. Like any request, it reaches LRCLIB over your connection, so LRCLIB can see your IP address.
+- **Who receives it:** LRCLIB, a free and open lyrics database. It is not run by the theme's creator, and the creator never sees these requests.
+- **Turning it off** stops the requests immediately. Nothing is stored on your computer except the setting itself.
+
+## Update checks (Marketplace installs)
+
+When installed through the Spicetify Marketplace, the theme's two files (`theme.js` and `user.css`) are loaded from jsDelivr every time Spotify starts. While Spotify stays open, the theme re-downloads the same two files from jsDelivr (at most every 30 minutes) to see whether a new version is out, and offers a restart if so. These requests contain nothing about you, and they go to jsDelivr only. Manual installs never do this.
+
 ## What is never collected
 
-The theme and its server never collect:
+The theme's creator and the install counter never collect:
 - your name, email, username or Spotify account ID;
 - login tokens;
-- what you listen to, your playlists or your settings;
+- what you listen to, your playlists or your settings (the optional lyrics lookup above goes to LRCLIB, not to the creator);
 - device identifiers or location;
 - browser fingerprints;
 - cookies.
@@ -59,7 +73,8 @@ The theme and its server never collect:
 - **Cloudflare, Inc.** hosts the install counter (Cloudflare Workers and D1). As the host, it handles the request to deliver it, under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 - **Discord** receives messages like "Someone just installed the theme! Total installs: 120" in the creator's Discord server. They contain only the count.
 - **shields.io / GitHub** fetch the total count to show the badge on the GitHub page. They never receive anything about you from the theme.
-- **jsDelivr** serves the theme's font (Inter) and, for Marketplace installs, the theme's script, like any website loads a font or script. See [jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net).
+- **LRCLIB** answers lyrics lookups, only if you turned on **Find missing lyrics**.
+- **jsDelivr** serves the theme's font (Inter) and, for Marketplace installs, the theme's script and style sheet (at launch and for update checks), like any website loads a font or script. See [jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net).
 - Album covers and Canvas videos come from Spotify itself, exactly as Spotify already shows them.
 
 ## Your choices

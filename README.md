@@ -27,6 +27,8 @@
 - **🎯 Dynamic accent.** Sliders, toggles and highlights take on the cover's color, adjusted so text always stays readable.
 - **⚙️ 30+ settings** in an in-app panel styled like macOS System Settings. No config files needed.
 - **🚀 From low-end to Epic.** Eco quality runs at 15 fps; **Epic** runs at your monitor's refresh rate with HDR glow, a depth layer and frosted menus.
+- **🎶 Apple-style lyrics.** Spotify's own lyrics page gets large bold lines over the flowing background. Optionally, songs Spotify has no lyrics for get synced lyrics from [LRCLIB](https://lrclib.net).
+- **🔔 Update prompt.** Marketplace installs get an "Update Available" prompt with a Restart button when a new version is out, even while Spotify is open.
 - **🎤 Spicy Lyrics friendly.** Its button, fullscreen and cinema modes are never covered or broken.
 
 ## Install
@@ -132,6 +134,7 @@ Epic switches to WebGL 2 on your dedicated GPU and falls back gracefully if some
 | | Font | **SF Pro / Inter** or Spotify's own font. |
 | | Striped track lists | Alternate row shading in playlists and albums. |
 | | Hide upgrade buttons | Hides Premium and app download prompts. |
+| Lyrics | Find missing lyrics | Off by default. When Spotify has no lyrics for a song, shows lyrics from LRCLIB on Spotify's lyrics page, synced where possible. Sends the song's title, artist, album and length to lrclib.net. |
 | Privacy | Count my install | Off until you answer the one-time prompt. When on, one empty "installed" signal is sent, once per computer. See the [privacy policy](PRIVACY.md). |
 
 **Reset to defaults** is at the bottom of the panel. The theme also respects your system's **Reduce motion** setting.
@@ -158,12 +161,16 @@ The installs badge at the top counts people who chose to be counted:
 - **Only the number of installs per day is kept.**
 - **You can change your mind** any time in **AppleMusic Settings → Privacy → Count my install**.
 
+Two other things can reach the internet, and neither goes to the theme's creator:
+- **Find missing lyrics** is off unless you turn it on. While on, the title, artist, album and length of a song without lyrics are sent to [LRCLIB](https://lrclib.net) to look its lyrics up, only while Spotify's lyrics page is open.
+- **Update checks** (Marketplace installs only) re-download the theme's own two files from jsDelivr, the same place they're loaded from at every launch. Nothing about you is included.
+
 Full details: **[Privacy policy](PRIVACY.md)**. The server's code is public: [`analytics/worker.js`](analytics/worker.js).
 
 ## Spicy Lyrics
 
 Works out of the box with [Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics):
-- the theme never styles, hides or resizes its page;
+- the theme never styles, hides or resizes its page (the lyrics styling and **Find missing lyrics** only apply to Spotify's own lyrics page);
 - it never traps its fullscreen overlay;
 - it steps aside, hiding the bar and pausing the background, while Spicy Lyrics fullscreen or cinema mode is open.
 
@@ -247,6 +254,7 @@ Free to use, **not** free to copy. You can install and use AppleMusic for person
   - the [Kawarp](https://github.com/better-lyrics/kawarp) warp used by Spicy Lyrics.
 
   All shader code here is original.
+- Missing lyrics come from [LRCLIB](https://lrclib.net), a free and open lyrics database.
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson (OFL), served from a pinned [Fontsource](https://fontsource.org) release.
 - Built on [Spicetify](https://spicetify.app).
 

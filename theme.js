@@ -21,6 +21,9 @@
   const RETRY_MS = 200;
   const SAMPLE = 16;
   const html = document.documentElement;
+  // Where this file was loaded from (a Marketplace install: jsDelivr). Only
+  // readable now, while the script is first running.
+  const SELF = String(document.currentScript?.src || "").split("?")[0];
 
   /* ---------------------------------------------------------------- settings */
 
@@ -126,6 +129,7 @@
     font: { def: "apple", options: ["apple", "spotify"] },
     stripes: { def: true },
     hideUpsell: { def: true },
+    findLyrics: { def: false }, // asks lrclib.net about the playing song: opt-in
     countInstall: { def: false }, // nothing is sent until the user says yes
   };
 
@@ -283,17 +287,298 @@
       html.dataset.amHidden = String(document.hidden);
     };
     syncHidden();
-    document.addEventListener("visibilitychange", syncHidden);
+    document.addEventListener("visibilitychange", () => {
+      syncHidden();
+      checkForUpdate();
+    });
 
     if (Spicetify.Menu?.Item) {
       new Spicetify.Menu.Item("AppleMusic Settings", false, openSettings).register();
     }
 
     update();
-    Spicetify.Player.addEventListener("songchange", update);
+    Spicetify.Player.addEventListener("songchange", () => {
+      update();
+      syncLyrics();
+      checkForUpdate();
+    });
+    try {
+      Spicetify.Platform?.History?.listen?.(() => syncLyrics());
+    } catch {
+      // no router: the click check below still notices the lyrics view
+    }
+    // The full-width lyrics view opens from a button, without a page change:
+    // after a click, see whether a lyrics view appeared or went away.
+    document.addEventListener("click", () => {
+      if (settings.findLyrics) setTimeout(lyricsViewChanged, 400);
+    });
+    syncLyrics(40); // Spotify may reopen on its lyrics page: that takes a while
     Spicetify.Player.addEventListener("onplaypause", syncPlaying);
     waitForTrack();
     setTimeout(startInstallCount, 3000); // once the app is on screen
+    setTimeout(checkForUpdate, 5000); // notes the version this launch loaded
+  }
+
+  // Shows a theme <dialog> in the browser's top layer: always centered, above
+  // everything, untouched by Spotify's layout; focusing it never scrolls the app.
+  function openDialog(card, focus) {
+    document.body.appendChild(card);
+    try {
+      card.showModal();
+    } catch {
+      card.setAttribute("open", ""); // no showModal: still shown, fixed in place by user.css
+    }
+    focus.focus?.({ preventScroll: true });
+  }
+
+  /* ----------------------------------------------------------------- updates */
+
+  // Marketplace installs load theme.js and user.css from jsDelivr at every
+  // launch, so a restart is all an update needs. While Spotify stays open, the
+  // same two files are re-read (at most every 30 minutes, on a song change or
+  // when the window comes back) and compared with what this launch loaded.
+  // A change must be seen twice, a minute apart, so a CDN still switching
+  // between versions can't raise a false prompt. Manual installs never check.
+  const UPDATE_FILES = /^https:\/\/cdn\.jsdelivr\.[a-z]+\/gh\/RealIcy\/spicetify-apple-theme@[^/]+\/theme\.js$/.test(SELF)
+    ? [SELF, SELF.slice(0, -"theme.js".length) + "user.css"]
+    : null;
+  const UPDATE_EVERY = 30 * 60 * 1000;
+  let loadedSig = null; // the files as this launch got them
+  let seenSig = null; // a different version, waiting to be confirmed
+  let skippedSig = null; // the version the user answered "Later" to
+  let lastCheck = 0;
+
+  async function updateSignature() {
+    let sig = "";
+    for (const url of UPDATE_FILES) {
+      const res = await fetch(url + "?time=" + Date.now(), { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+      if (!res.ok) throw new Error("unavailable");
+      const text = await res.text();
+      let hash = 0;
+      for (let i = 0; i < text.length; i++) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+      sig += text.length + ":" + hash + ";";
+    }
+    return sig;
+  }
+
+  function checkForUpdate(confirming) {
+    try {
+      if (!UPDATE_FILES || document.hidden) return;
+      const now = Date.now();
+      if (confirming !== true && now - lastCheck < UPDATE_EVERY) return;
+      lastCheck = now;
+      updateSignature()
+        .then((sig) => {
+          if (!loadedSig) loadedSig = sig;
+          else if (sig === loadedSig || sig === skippedSig) seenSig = null;
+          else if (sig === seenSig) askUpdate(sig);
+          else {
+            seenSig = sig;
+            setTimeout(() => checkForUpdate(true), 60000);
+          }
+        })
+        .catch(() => {
+          // offline or the CDN is busy: the next check tries again
+        });
+    } catch {
+      // no fetch: no update prompts
+    }
+  }
+
+  function askUpdate(sig) {
+    if (document.getElementById("am-update")) return;
+    const card = el("dialog", "am-consent");
+    card.id = "am-update";
+    card.setAttribute("aria-labelledby", "am-update-title");
+    const title = el("h2", "am-consent-title", "Update Available");
+    title.id = "am-update-title";
+    const text = el("p", "am-consent-text", "A new version of the theme is ready. Restart Spotify's window to get it. Your music stops for a moment and your queue is kept.");
+    const later = el("button", "am-consent-deny", "Later");
+    const restart = el("button", "am-consent-allow", "Restart Now");
+    later.type = restart.type = "button";
+    const buttons = el("div", "am-consent-buttons");
+    buttons.append(later, restart);
+    card.append(title, text, buttons);
+    const dismiss = () => {
+      skippedSig = sig; // not asked again for this version until the next launch
+      card.close?.();
+      card.remove();
+    };
+    card.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      dismiss();
+    });
+    later.addEventListener("click", dismiss);
+    restart.addEventListener("click", () => location.reload());
+    openDialog(card, restart);
+  }
+
+  /* ---------------------------------------------------------- missing lyrics */
+
+  // Opt-in ("Find missing lyrics"). On Spotify's own lyrics views, when Spotify
+  // shows no lyrics for the song, it is looked up on LRCLIB (the free, open
+  // database Lyrics Plus also uses) and shown in place, line-synced where
+  // LRCLIB has timing. The request carries the song's title,
+  // artist, album and length, and nothing else. Spicy Lyrics and Lyrics Plus
+  // have their own pages and are never touched.
+  let lyrics = null; // what is mounted: { host, root, nodes, lines, active, timer }
+  let lyricsToken = 0;
+  let lyricsCache = null; // { uri, found }: the last lookup
+  let lyricsSeen = null; // the lyrics view the last lookup was made for
+
+  // Spotify's lyrics views carry their colors as inline variables: the one
+  // stable hook they have. The full-width view wins over the page behind it.
+  const LYRICS_VARS = ' [style*="--lyrics-color-active"]';
+  const NATIVE_LINE = ".lyrics-lyricsContent-text"; // a line of Spotify's own lyrics
+  function lyricsView() {
+    return document.querySelector(".Root__cinema-view" + LYRICS_VARS) || document.querySelector(".Root__main-view" + LYRICS_VARS);
+  }
+
+  function lyricsViewChanged() {
+    try {
+      if (lyricsView() !== lyricsSeen) syncLyrics();
+    } catch {
+      // Spotify's view stays as it is
+    }
+  }
+
+  function syncLyrics(tries) {
+    try {
+      const t = ++lyricsToken;
+      clearLyrics();
+      lyricsSeen = null;
+      if (settings.findLyrics) awaitLyricsView(t, tries > 0 ? tries : 8);
+    } catch {
+      // Spotify's view stays as it is
+    }
+  }
+
+  // Nothing is looked up unless a lyrics view is open. After a page or song
+  // change it may still be rendering, so look a few times (2 s by default).
+  function awaitLyricsView(t, tries) {
+    if (t !== lyricsToken) return;
+    const host = lyricsView();
+    if (!host) {
+      if (tries > 1) setTimeout(() => awaitLyricsView(t, tries - 1), 250);
+      return;
+    }
+    lyricsSeen = host;
+    // Spotify's own lyrics arrive a moment after the view does: give them
+    // 1.5 s, and look the song up only if there are still none.
+    setTimeout(() => {
+      try {
+        if (t !== lyricsToken || !host.isConnected || host.querySelector(NATIVE_LINE)) return;
+        const item = Spicetify.Player.data?.item;
+        if (!String(item?.uri).startsWith("spotify:track:")) return;
+        const lookup = lyricsCache?.uri === item.uri ? Promise.resolve(lyricsCache.found) : findLyrics(item);
+        lookup
+          .then((found) => {
+            lyricsCache = { uri: item.uri, found };
+            if (found && t === lyricsToken && host.isConnected && !host.querySelector(NATIVE_LINE)) mountLyrics(found, host);
+          })
+          .catch(() => {
+            // offline or LRCLIB is down: Spotify's view stays as it is
+          });
+      } catch {
+        // Spotify's view stays as it is
+      }
+    }, 1500);
+  }
+
+  async function findLyrics(item) {
+    const meta = item.metadata || {};
+    const query = new URLSearchParams({
+      track_name: meta.title || "",
+      artist_name: meta.artist_name || "",
+      album_name: meta.album_title || "",
+      duration: String(Math.round(Number(meta.duration) / 1000) || 0),
+    });
+    const res = await fetch("https://lrclib.net/api/get?" + query, { credentials: "omit", referrerPolicy: "no-referrer" });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const synced = parseLrc(body?.syncedLyrics);
+    if (synced.length) return { synced: true, lines: synced };
+    if (typeof body?.plainLyrics !== "string" || !body.plainLyrics.trim()) return null;
+    return { synced: false, lines: body.plainLyrics.split("\n").map((text) => ({ t: 0, text: text.trim() })) };
+  }
+
+  // "[01:23.45] words" lines into [{ t: milliseconds, text }].
+  const LRC_LINE = /^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/;
+  function parseLrc(lrc) {
+    const out = [];
+    for (const line of typeof lrc === "string" ? lrc.split("\n") : []) {
+      const m = LRC_LINE.exec(line.trim());
+      if (m) out.push({ t: (Number(m[1]) * 60 + Number(m[2])) * 1000, text: m[3].trim() });
+    }
+    return out;
+  }
+
+  function mountLyrics(found, host) {
+    const root = el("div", "am-lyrics");
+    root.dataset.synced = String(found.synced);
+    root.setAttribute("dir", "auto"); // right-to-left lyrics line up on the right
+    const nodes = found.lines.map((line) => {
+      // Text only ever goes in as textContent. An empty line is a musical break.
+      const node = el(found.synced ? "button" : "p", "am-lyrics-line", line.text || String.fromCharCode(9834));
+      if (found.synced) {
+        node.type = "button";
+        node.addEventListener("click", () => {
+          (Spicetify.Player.origin || Spicetify.Platform.PlayerAPI).seekTo(line.t);
+          setTimeout(lyricsTick, 150);
+        });
+      }
+      root.appendChild(node);
+      return node;
+    });
+    root.appendChild(el("p", "am-lyrics-credit", "Lyrics from LRCLIB"));
+    for (const child of host.children) child.setAttribute("data-am-covered", ""); // user.css removes Spotify's "no lyrics" message
+    host.dataset.amLyrics = "true";
+    host.appendChild(root);
+    host.scrollIntoView?.({ block: "start" }); // Spotify's page may have been left scrolled
+    lyrics = { host, root, nodes, lines: found.lines, active: -1, timer: 0 };
+    if (found.synced) lyricsTick();
+  }
+
+  function clearLyrics() {
+    if (!lyrics) return;
+    clearTimeout(lyrics.timer);
+    lyrics.root.remove();
+    for (const child of lyrics.host.children) child.removeAttribute("data-am-covered");
+    delete lyrics.host.dataset.amLyrics;
+    lyrics = null;
+  }
+
+  // Lights the line being sung and centers it, then sleeps until the next
+  // line is due (one timer, only while lyrics are shown). It wakes at least
+  // once a second, so a seek or a pause is picked up without an event.
+  function lyricsTick() {
+    if (!lyrics) return;
+    clearTimeout(lyrics.timer);
+    let wait = 1000;
+    try {
+      // Spotify redrew the view, or its own lyrics turned up after all.
+      if (!lyrics.root.isConnected || lyrics.host.querySelector(NATIVE_LINE)) return clearLyrics();
+      const state = playerState();
+      const now = state ? (state.isPaused ? 0 : Date.now() - state.timestamp) + state.positionAsOfTimestamp : 0;
+      let index = -1;
+      while (index + 1 < lyrics.lines.length && lyrics.lines[index + 1].t <= now) index++;
+      const next = lyrics.lines[index + 1];
+      if (next && state && !state.isPaused) wait = clamp(next.t - now, 30, 1000);
+      if (index !== lyrics.active) {
+        const before = lyrics.nodes[lyrics.active];
+        const node = lyrics.nodes[index];
+        if (before) delete before.dataset.active;
+        lyrics.active = index;
+        if (node) {
+          node.dataset.active = "true";
+          const still = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+          lyrics.root.scrollTo?.({ top: node.offsetTop - (lyrics.root.clientHeight - node.offsetHeight) / 2, behavior: still ? "auto" : "smooth" });
+        }
+      }
+    } catch {
+      // a missed tick: the next one catches up
+    }
+    lyrics.timer = setTimeout(lyricsTick, wait);
   }
 
   /* ----------------------------------------------------------- install count */
@@ -361,13 +646,7 @@
     });
     deny.addEventListener("click", () => set("countInstall", false));
     allow.addEventListener("click", () => set("countInstall", true));
-    document.body.appendChild(card);
-    try {
-      card.showModal();
-    } catch {
-      card.setAttribute("open", ""); // no showModal: still shown, fixed in place by user.css
-    }
-    allow.focus?.({ preventScroll: true });
+    openDialog(card, allow);
   }
 
   // Any answer (the question, or the Settings switch) counts as answered.
@@ -406,10 +685,19 @@
     try {
       playing = Spicetify.Player.isPlaying() !== false;
     } catch {
-      // no player state yet (just after startup): waitForTrack() asks again
+      // No player state yet (just after startup: waitForTrack() asks again),
+      // or a Spotify version where Spicetify's helper is broken.
+      const state = playerState();
+      if (state) playing = !state.isPaused;
     }
     html.dataset.amPlaying = String(playing);
     aura?.setPlaying(playing);
+  }
+
+  // Spotify's own player state. Spicetify's helpers (getProgress, seek) read
+  // Player.origin, which some Spotify versions leave unset, so go one level down.
+  function playerState() {
+    return Spicetify.Player.origin?._state || Spicetify.Platform?.PlayerAPI?._state || null;
   }
 
   /* -------------------------------------------------------------- the aura */
@@ -452,7 +740,28 @@
   const BLOOM_LEVELS = 5;
 
   const VERT = "attribute vec2 a;varying vec2 vUv;void main(){vUv=a*.5+.5;gl_Position=vec4(a,0.,1.);}";
-  const MESH_VERT = "attribute vec2 a,b;varying vec2 vUv,vPos;void main(){vUv=b;vPos=a;gl_Position=vec4(a,0.,1.);}";
+  // The gradient mesh, evaluated on the GPU: a is the vertex's place in the
+  // grid (0-1); uP / uTu / uTv are the 5x5 control points and their tangents
+  // (window units, y down). Each vertex blends the four corners of its patch
+  // with the cubic Hermite basis [start, end, start tangent, end tangent].
+  const MESH_VERT = `
+    attribute vec2 a;
+    uniform vec2 uP[25], uTu[25], uTv[25];
+    varying vec2 vUv, vPos;
+    vec4 hermite(float t) { float t2 = t * t, t3 = t2 * t; return vec4(2. * t3 - 3. * t2 + 1., 3. * t2 - 2. * t3, t3 - 2. * t2 + t, t3 - t2); }
+    void main() {
+      vec2 g = a * 4.;
+      vec2 cell = min(floor(g), 3.);
+      vec4 hu = hermite(g.x - cell.x), hv = hermite(g.y - cell.y);
+      int i = int(cell.y) * 5 + int(cell.x);
+      vec2 v = hu.x * (hv.x * uP[i] + hv.y * uP[i + 5] + hv.z * uTv[i] + hv.w * uTv[i + 5])
+             + hu.y * (hv.x * uP[i + 1] + hv.y * uP[i + 6] + hv.z * uTv[i + 1] + hv.w * uTv[i + 6])
+             + hu.z * (hv.x * uTu[i] + hv.y * uTu[i + 5])
+             + hu.w * (hv.x * uTu[i + 1] + hv.y * uTu[i + 6]);
+      vPos = vec2(2. * v.x - 1., 1. - 2. * v.y); // to clip space
+      vUv = a;
+      gl_Position = vec4(vPos, 0., 1.);
+    }`;
   const HEAD = [
     "#ifdef GL_FRAGMENT_PRECISION_HIGH",
     "precision highp float;",
@@ -639,13 +948,6 @@
       gl_FragColor = vec4(clamp(c + dither() * sign(c), 0., 1.), 1.);
     }`;
 
-  // Cubic Hermite basis: weights of [start, end, start tangent, end tangent].
-  const hermite = (t) => {
-    const t2 = t * t;
-    const t3 = t2 * t;
-    return [2 * t3 - 3 * t2 + 1, 3 * t2 - 2 * t3, t3 - 2 * t2 + t, t3 - t2];
-  };
-
   // Control points: a jittered grid with turned, scaled tangents (the border
   // stays straight), each drifting on its own slow loop.
   // calm: smaller jitter and turns (the depth layer), so it never folds into a crease.
@@ -690,7 +992,7 @@
       for (const name of names) u[name] = gl.getUniformLocation(p, "u" + name);
       return u;
     };
-    const mesh = program(MESH_VERT, MESH, ["Cur", "Prev", "Deep", "Res", "Mix", "Time", "Scale", "Sat", "Bright", "Light", "Vig", "Rot", "Alpha"]);
+    const mesh = program(MESH_VERT, MESH, ["Cur", "Prev", "Deep", "Res", "Mix", "Time", "Scale", "Sat", "Bright", "Light", "Vig", "Rot", "Alpha", "P", "Tu", "Tv"]);
     const liquid = program(VERT, LIQUID, ["Cur", "Prev", "Mix", "Time", "Aspect", "Scale", "Sat", "Bright", "Light", "Vig", "Depth"]);
     const scene = program(VERT, SCENE, ["Cur", "Prev", "Mix", "Time", "Aspect", "Scale"]);
     const blur = program(VERT, BLUR, ["Tex", "Step", "Sigma"]);
@@ -723,7 +1025,7 @@
     };
     // One oversized triangle covers the viewport (full-screen passes).
     const tri = buffer(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    // The gradient mesh: regular UVs, positions recomputed every frame. Epic
+    // The gradient mesh: a regular grid, shaped by the vertex shader. Epic
     // subdivides each patch 24x24 (9,409 vertices) instead of 10x10.
     const sub = epic ? 24 : 10;
     const side = sub * (MESH_N - 1) + 1;
@@ -741,46 +1043,35 @@
     const uvBuf = buffer(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
     buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(index), gl.STATIC_DRAW);
     // The main layer, and (Epic) a slower depth layer with its own points.
-    const layers = [{ points: meshPoints(), positions: new Float32Array(side * side * 2) }];
-    if (epic) layers.push({ points: meshPoints(true), positions: new Float32Array(side * side * 2) });
-    for (const layer of layers) layer.buf = buffer(gl.ARRAY_BUFFER, layer.positions, gl.DYNAMIC_DRAW);
+    const layers = [meshPoints()];
+    if (epic) layers.push(meshPoints(true));
+    // The control points of one frame: positions, u-tangents and v-tangents.
+    const pts = new Float32Array(MESH_N * MESH_N * 2);
+    const tus = new Float32Array(MESH_N * MESH_N * 2);
+    const tvs = new Float32Array(MESH_N * MESH_N * 2);
 
-    function meshFrame(layer, k) {
+    // Moves the 25 control points to time k and hands them to the vertex
+    // shader, which shapes every vertex from them: nothing per vertex here.
+    function meshFrame(points, k) {
       const cell = (1 + 2 * MESH_MARGIN) / (MESH_N - 1);
-      // Per point: [x, y, tangent-u x, y, tangent-v x, y], in window units (y down).
-      const P = layer.points.map((c) => {
+      for (let n = 0; n < points.length; n++) {
+        const c = points[n];
         // Turns stay within about +-50 degrees, so no patch folds into a crease.
         const dx = c.edge ? 0 : 0.12 * Math.sin(k * c.w[0] + c.ph[0]);
         const dy = c.edge ? 0 : 0.12 * Math.cos(k * c.w[1] + c.ph[1]);
         const a = c.a + (c.edge ? 0 : 0.3 * Math.sin(k * c.w[2] + c.ph[2]));
         const cs = Math.cos(a) * c.s * cell;
         const sn = Math.sin(a) * c.s * cell;
-        return [-MESH_MARGIN + (c.i + c.jx + dx) * cell, -MESH_MARGIN + (c.j + c.jy + dy) * cell, cs, sn, -sn, cs];
-      });
-      const out = layer.positions;
-      let o = 0;
-      for (let gy = 0; gy < side; gy++) {
-        const pj = Math.min(MESH_N - 2, Math.floor(gy / sub));
-        const hv = hermite(gy / sub - pj);
-        for (let gx = 0; gx < side; gx++) {
-          const pi = Math.min(MESH_N - 2, Math.floor(gx / sub));
-          const hu = hermite(gx / sub - pi);
-          const c00 = P[pj * MESH_N + pi];
-          const c10 = P[pj * MESH_N + pi + 1];
-          const c01 = P[(pj + 1) * MESH_N + pi];
-          const c11 = P[(pj + 1) * MESH_N + pi + 1];
-          for (let d = 0; d < 2; d++) {
-            const v =
-              hu[0] * (hv[0] * c00[d] + hv[1] * c01[d] + hv[2] * c00[4 + d] + hv[3] * c01[4 + d]) +
-              hu[1] * (hv[0] * c10[d] + hv[1] * c11[d] + hv[2] * c10[4 + d] + hv[3] * c11[4 + d]) +
-              hu[2] * (hv[0] * c00[2 + d] + hv[1] * c01[2 + d]) +
-              hu[3] * (hv[0] * c10[2 + d] + hv[1] * c11[2 + d]);
-            out[o++] = d ? 1 - 2 * v : 2 * v - 1; // to clip space
-          }
-        }
+        pts[2 * n] = -MESH_MARGIN + (c.i + c.jx + dx) * cell;
+        pts[2 * n + 1] = -MESH_MARGIN + (c.j + c.jy + dy) * cell;
+        tus[2 * n] = cs;
+        tus[2 * n + 1] = sn;
+        tvs[2 * n] = -sn;
+        tvs[2 * n + 1] = cs;
       }
-      gl.bindBuffer(gl.ARRAY_BUFFER, layer.buf);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, out);
+      gl.uniform2fv(mesh.P, pts);
+      gl.uniform2fv(mesh.Tu, tus);
+      gl.uniform2fv(mesh.Tv, tvs);
     }
 
     const texture = (wrap) => {
@@ -845,6 +1136,10 @@
 
     let cover = null; // last cover image; the fallback whenever no video plays
     let video = null;
+    // A video is re-sampled only when it presents a new frame (24-30 a second,
+    // none while paused), not on every frame the screen draws.
+    let videoFrame = false; // a new frame is waiting
+    let videoAsked = null; // the video that was asked to report its next frame
     const unusable = new WeakSet(); // tainted or DRM-protected (draws black)
     let aspect = 1;
     let sceneW = 1;
@@ -1010,10 +1305,10 @@
       const k = motion.matches ? 8 : clock(now);
       const depth = layers.length > 1 && settings.depth;
       bindArt(mesh, now);
+      gl.disableVertexAttribArray(1);
       gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
       gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       const scale = settings.auraScale / 100;
       // Depth (Epic): a larger, slower layer turning the other way, drawn into
       // its own buffer; the main layer then shows it in drifting pockets.
@@ -1021,7 +1316,6 @@
         gl.bindFramebuffer(gl.FRAMEBUFFER, deep.f);
         gl.viewport(0, 0, deep.w, deep.h);
         meshFrame(layers[1], k * 0.4);
-        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
         gl.uniform1f(mesh.Scale, scale * 1.35);
         gl.uniform1f(mesh.Rot, -0.5);
         gl.uniform1f(mesh.Alpha, 1);
@@ -1033,7 +1327,6 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.viewport(0, 0, w, h);
       meshFrame(layers[0], k);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.uniform1f(mesh.Scale, scale);
       gl.uniform1f(mesh.Rot, 1);
       gl.uniform1f(mesh.Alpha, depth ? 0.3 : 1);
@@ -1121,6 +1414,8 @@
       }
       if (best === video) return;
       video = best;
+      videoFrame = false;
+      videoAsked = null;
       upload(video || cover, true);
       // DRM-protected video draws pure black: drop it once it has played.
       if (video && video.currentTime > 1) {
@@ -1143,7 +1438,23 @@
       easeSpeed(now);
       if (frame++ % 30 === 0) pickVideo();
       if (video) {
-        upload(video, false);
+        const v = video;
+        if (!v.requestVideoFrameCallback) {
+          upload(v, false);
+        } else {
+          if (videoFrame) {
+            videoFrame = false;
+            upload(v, false);
+          }
+          if (video === v && videoAsked !== v) {
+            videoAsked = v;
+            v.requestVideoFrameCallback(() => {
+              if (videoAsked !== v) return;
+              videoAsked = null;
+              videoFrame = video === v;
+            });
+          }
+        }
       } else if (!speed && now - fadeStart > FADE_MS) {
         return; // Speed 0% and no video: the picture holds still, nothing to redraw
       }
@@ -1520,6 +1831,9 @@
       ["stripes", "Striped track lists", "Alternate row shading in playlists and albums."],
       ["hideUpsell", "Hide upgrade buttons", "Premium and app download prompts."],
     ]],
+    ["Lyrics", [
+      ["findLyrics", "Find missing lyrics", "When Spotify has no lyrics for a song, show lyrics from LRCLIB on Spotify's lyrics page, synced where possible. This sends the song's title, artist, album and length to lrclib.net."],
+    ]],
     ["Privacy", [
       ["countInstall", "Count my install", "One empty \"installed\" signal, once. Your address is only used scrambled, and deleted within a day. See the privacy policy on GitHub."],
     ]],
@@ -1546,6 +1860,7 @@
       for (const [key, spec] of Object.entries(SCHEMA)) if (key !== "countInstall") settings[key] = spec.def;
       saveSettings();
       refresh();
+      syncLyrics();
       root.replaceChildren(...panel(root)); // redraw the controls at their defaults
     });
     nodes.push(reset);
@@ -1557,6 +1872,7 @@
     saveSettings();
     if (value === true && (key === "dynamicColors" || key === "mesh")) refresh();
     if (key === "countInstall") answerInstallCount();
+    if (key === "findLyrics") syncLyrics();
   }
 
   function control(key, label, extra) {
