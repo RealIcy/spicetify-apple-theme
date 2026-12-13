@@ -93,12 +93,15 @@ function makeEl(tag) {
     style: { setProperty: (k, v) => props.set(k, v), removeProperty: (k) => props.delete(k), props },
     setAttribute: (k, v) => attrs.set(k, String(v)),
     getAttribute: (k) => attrs.get(k),
-    appendChild: (c) => (el.children.push(c), c),
+    removeAttribute: (k) => attrs.delete(k),
+    appendChild: (c) => (el.children.push(c), (c.isConnected = true), c),
     append: (...cs) => cs.forEach((c) => el.children.push(c)),
     replaceChildren: (...cs) => el.children.splice(0, el.children.length, ...cs),
     remove: () => (el.removed = true),
     prepend: (c) => ((c.isConnected = true), el.children.unshift(c)),
     addEventListener: (type, fn) => (el.listeners[type] = fn),
+    scrollTo: (o) => (el.scrolled = o),
+    close: () => (el.closed = true),
     click: () => el.listeners.click(),
     fire: (type) => el.listeners[type](),
   };
@@ -119,7 +122,7 @@ const canvasCtx = {
   getImageData: () => ({ data: coverPixels }),
 };
 
-function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked }) {
+function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked, scriptSrc, fetch: fetchStub, path, nativeLyrics }) {
   const store = new Map(stored === undefined ? [] : [["am_theme_settings", stored]]);
   if (counted) store.set("am_install_counted", "1");
   if (asked) store.set("am_install_asked", "1");
@@ -130,14 +133,25 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked 
   const html = makeEl("html");
   const body = makeEl("body");
   const events = {};
+  const lyricsHost = makeEl("div"); // Spotify's lyrics view
+  lyricsHost.isConnected = true;
+  lyricsHost.querySelector = () => (nativeLyrics ? makeEl("div") : null); // a line of Spotify's own lyrics
+  let reloads = 0;
+  const playerState = { isPaused: true, timestamp: 0, positionAsOfTimestamp: 0 };
+  let lyricsTimer = null;
   let playing = true;
   let menuItem = null;
   let modal = null;
   const logs = [];
   const ctx = {
     console: { info: (m) => logs.push(m), log: (m) => logs.push(m), error: (m) => logs.push("ERROR " + m), warn: (m) => logs.push("WARN " + m) },
-    setTimeout: (fn, ms) => (ms >= 3000 ? later.push(fn) : setTimeout(fn, ms)),
-    fetch: (url, opts) => (pings.push({ url, opts }), Promise.resolve({ ok: true })),
+    // The lyrics timer is held too: tests run it with seekTo().
+    setTimeout: (fn, ms) => (fn.name === "lyricsTick" ? ((lyricsTimer = fn), 1) : ms >= 3000 ? later.push(fn) : setTimeout(fn, ms >= 1000 ? 0 : ms)), // the 1.5 s wait for Spotify's lyrics is skipped
+    clearTimeout: () => (lyricsTimer = null),
+    fetch: (url, opts) => (pings.push({ url, opts }), fetchStub ? fetchStub(url) : Promise.resolve({ ok: true })),
+    URLSearchParams,
+    Date, // the host clock, so tests can move it
+    location: { reload: () => reloads++ },
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
     getComputedStyle: () => ({ getPropertyValue: () => mainRgb }),
     Image: class {
@@ -150,7 +164,9 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked 
       documentElement: html,
       body,
       hidden: false,
-      getElementById: (id) => body.children.find((c) => c.id === id) || null,
+      currentScript: scriptSrc ? { src: scriptSrc } : null,
+      querySelector: () => (path === "/lyrics" ? lyricsHost : null),
+      getElementById: (id) => body.children.find((c) => c.id === id && !c.removed) || null,
       createElement: makeEl,
       addEventListener: (type, fn) => type === "keydown" && keyListeners.add(fn),
       removeEventListener: (type, fn) => keyListeners.delete(fn),
@@ -163,8 +179,10 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked 
           if (noPlayerState) throw new TypeError("Cannot read properties of null (reading 'isPaused')");
           return playing;
         },
-        data: { item: { metadata: { image_small_url: "spotify:image:abc" } } },
+        data: { item: { uri: "spotify:track:abc123", metadata: { image_small_url: "spotify:image:abc", title: "Song", artist_name: "Artist", album_title: "Album", duration: "200000" } } },
       },
+      // Spicetify.Player.origin is left unset, as on Spotify versions where its helpers break.
+      Platform: { History: { location: { pathname: path || "/" }, listen() {} }, PlayerAPI: { _state: playerState, seekTo: (ms) => (playerState.positionAsOfTimestamp = ms) } },
       Menu: {
         Item: class {
           constructor(name, enabled, onClick) {
@@ -182,7 +200,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked 
   // Tests run against the placeholder counter address unless they pass their own.
   const src = read("theme.js").replace(/const INSTALL_URL = "[^"]*";/, `const INSTALL_URL = "${installUrl || "https://applemusic-installs.YOUR-SUBDOMAIN.workers.dev/install"}";`);
   vm.runInNewContext(src, ctx);
-  return { html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
+  return { lyricsHost, events, reloads: () => reloads, seekTo: (ms) => ((playerState.positionAsOfTimestamp = ms), lyricsTimer?.()), position: () => playerState.positionAsOfTimestamp, ticking: () => !!lyricsTimer, html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -296,6 +314,101 @@ const rgbToL = (rgb) => {
   t.runLater();
   ok(t.pings.length === 0 && !consent(t), "never pings twice on the same computer");
 
+  // Update prompt: only for Marketplace installs (loaded from jsDelivr), only
+  // once a changed version has been seen twice; Later is remembered.
+  {
+    const CDN = "https://cdn.jsdelivr.net/gh/RealIcy/spicetify-apple-theme@main/theme.js";
+    let version = "v1";
+    const cdn = (url) => Promise.resolve({ ok: true, text: () => Promise.resolve(version + url.split("?")[0]) });
+    const prompt = (tt) => tt.body.children.find((c) => c.id === "am-update" && !c.removed);
+    const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    const next = async (tt) => { clock += 31 * 60 * 1000; tt.songchange(); await settle(); };
+
+    t = loadTheme({ mainRgb: "28,28,30", fetch: cdn });
+    t.runLater();
+    await settle();
+    ok(t.pings.length === 0, "manual install: never checks for updates");
+
+    t = loadTheme({ mainRgb: "28,28,30", fetch: cdn, scriptSrc: CDN + "?time=1" });
+    t.runLater();
+    await settle();
+    ok(t.pings.length === 2 && t.pings[0].url.startsWith(CDN + "?time=") && t.pings[1].url.includes("/user.css?time=") && t.pings[0].opts.credentials === "omit", "Marketplace install: reads theme.js and user.css from the CDN it was loaded from");
+    t.songchange();
+    await settle();
+    ok(t.pings.length === 2, "update checks are at most one per 30 minutes");
+    await next(t);
+    ok(t.pings.length === 4 && !prompt(t), "same files: no prompt");
+    version = "v2";
+    await next(t);
+    ok(!prompt(t), "a changed version is not announced on first sight");
+    t.runLater(); // the confirming check, a minute later
+    await settle();
+    const up = prompt(t);
+    ok(up && up.tagName === "DIALOG" && up.className === "am-consent", "seen twice: the Update Available dialog opens in the theme's style");
+    const upBtn = (cls) => up.children.find((c) => c.className === "am-consent-buttons").children.find((b) => b.className === cls);
+    upBtn("am-consent-deny").click();
+    await next(t);
+    t.runLater();
+    await settle();
+    ok(!prompt(t) && t.reloads() === 0, "Later: not asked again for the same version");
+    version = "v3";
+    await next(t);
+    t.runLater();
+    await settle();
+    const up3 = prompt(t);
+    ok(up3, "a newer version asks again");
+    up3.children.find((c) => c.className === "am-consent-buttons").children.find((b) => b.className === "am-consent-allow").click();
+    ok(t.reloads() === 1, "Restart Now reloads Spotify's window");
+    Date.now = realNow;
+  }
+
+  // Find missing lyrics: off by default; on, it asks LRCLIB only on Spotify's
+  // lyrics page and only when Spotify has no synced lyrics of its own.
+  {
+    const lrc = (body) => () => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    const SYNCED = { syncedLyrics: "[00:01.00] one\n[00:05.50] two\n[00:09.00]\nnot a line", plainLyrics: "one\ntwo" };
+    const settle = async () => { await new Promise((r) => setTimeout(r, 20)); for (let i = 0; i < 8; i++) await tick(); };
+    const shown = (tt) => tt.lyricsHost.children.find((c) => c.className === "am-lyrics" && !c.removed);
+    const on = JSON.stringify({ findLyrics: true });
+
+    t = loadTheme({ mainRgb: "28,28,30", path: "/lyrics", fetch: lrc(SYNCED) });
+    await settle();
+    ok(t.pings.length === 0 && !shown(t), "Find missing lyrics is off by default: nothing is sent");
+
+    t = loadTheme({ stored: on, mainRgb: "28,28,30", path: "/album/x", fetch: lrc(SYNCED) });
+    await settle();
+    ok(t.pings.length === 0, "no lyrics view open: nothing is sent");
+
+    t = loadTheme({ stored: on, mainRgb: "28,28,30", path: "/lyrics", fetch: lrc(SYNCED), nativeLyrics: true });
+    await settle();
+    ok(t.pings.length === 0 && !shown(t), "Spotify shows lyrics of its own: nothing is sent, the page is untouched");
+
+    t = loadTheme({ stored: on, mainRgb: "28,28,30", path: "/lyrics", fetch: lrc(SYNCED) });
+    await settle();
+    const box = shown(t);
+    const u = new URL(t.pings[0].url);
+    ok(t.pings.length === 1 && u.origin === "https://lrclib.net" && u.searchParams.get("track_name") === "Song" && u.searchParams.get("artist_name") === "Artist" && u.searchParams.get("duration") === "200" && [...u.searchParams.keys()].length === 4 && t.pings[0].opts.credentials === "omit", "asks LRCLIB with title, artist, album and length only");
+    ok(box && box.children.length === 4 && box.children[1].textContent === "two" && box.children[1].tagName === "BUTTON" && t.lyricsHost.dataset.amLyrics === "true", "synced lines are shown on Spotify's lyrics page");
+    t.seekTo(6000);
+    ok(box.children[1].dataset.active === "true" && !box.children[0].dataset.active && box.scrolled, "the line being sung is lit and scrolled to");
+    box.children[0].click();
+    ok(t.position() === 1000, "clicking a line seeks to it");
+    t.seekTo(1000);
+    ok(box.children[0].dataset.active === "true" && !box.children[1].dataset.active, "the lit line follows a seek");
+    t.songchange();
+    ok(box.removed && !t.lyricsHost.dataset.amLyrics && !t.ticking(), "a song change clears the lyrics and stops their timer");
+
+    t = loadTheme({ stored: on, mainRgb: "28,28,30", path: "/lyrics", fetch: lrc({ plainLyrics: "a\nb" }) });
+    await settle();
+    ok(shown(t)?.dataset.synced === "false" && shown(t).children[0].tagName === "P" && !t.ticking(), "LRCLIB only has plain text: shown unsynced, with no timer");
+    t = loadTheme({ stored: on, mainRgb: "28,28,30", path: "/lyrics", fetch: () => Promise.resolve({ ok: false }) });
+    await settle();
+    ok(!shown(t), "LRCLIB has nothing: the page is untouched");
+  }
+
   // Appearance: the injected schemes match color.ini exactly.
   for (const name of ["Dark", "Light"]) {
     t = loadTheme({ stored: JSON.stringify({ appearance: name.toLowerCase() }), mainRgb: "28,28,30" });
@@ -351,7 +464,7 @@ const rgbToL = (rgb) => {
   const walk = (n) => (n.dataset?.key ? (rows[n.dataset.key] = n) : n.children.forEach(walk));
   walk(content);
   const saved = () => JSON.parse(t.store.get("am_theme_settings"));
-  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 31, `modal shows all 31 settings (got ${Object.keys(rows).length})`);
+  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 32, `modal shows all 32 settings (got ${Object.keys(rows).length})`);
   const control = (key) => rows[key].children[1];
   const meshSwitch = control("mesh");
   meshSwitch.click();
@@ -379,7 +492,7 @@ const rgbToL = (rgb) => {
   const reset = content.children[content.children.length - 1];
   reset.click();
   ok(t.html.dataset.amMesh === "true" && t.html.dataset.amBar === "top" && !t.html.style.props.has("--am-custom-accent-rgb") && saved().glass === 20, "reset restores defaults");
-  ok(content.children.length === 11, "reset redraws the panel");
+  ok(content.children.length === 13, "reset redraws the panel");
 
   console.log(`All ${passed} checks passed.`);
 })().catch((e) => {

@@ -1398,3 +1398,122 @@ body:has(#SpicyLyricsPage.Fullscreen) .Root__now-playing-bar {
 body:has(#SpicyLyricsPage.Fullscreen) #am-mesh-bg {
   display: none;
 }
+
+/* --------------------------------------------------------------------------
+   12. Spotify's own lyrics page, in Apple Music's look: large bold lines, the
+       line being sung in full color and the rest dimmed, over the aura
+       instead of a flat color. Spotify passes the page its colors as inline
+       variables, which is the one stable hook it has; the same variables are
+       re-pointed at the theme. Both of Spotify's views are covered: the
+       lyrics page in the main view, and the full-width view the lyrics button
+       opens. Spicy Lyrics and Lyrics Plus have their own pages, which nothing
+       here matches.
+   -------------------------------------------------------------------------- */
+:is(.Root__main-view, .Root__cinema-view) [style*="--lyrics-color-active"] {
+  --lyrics-color-active: var(--spice-text) !important;
+  --lyrics-color-inactive: rgba(var(--spice-rgb-text), 0.36) !important;
+  --lyrics-color-passed: rgba(var(--spice-rgb-text), 0.36) !important;
+  --lyrics-color-messaging: var(--spice-subtext) !important;
+}
+
+.Root__main-view [style*="--lyrics-color-active"],
+.Root__cinema-view:has(.lyrics-lyricsContent-text, .am-lyrics) [style*="--lyrics-color-active"] {
+  --lyrics-color-background: transparent !important;
+}
+
+/* The full-width view lies over the library and the page. While it shows
+   lyrics it becomes a glass panel like the others, and the two panels under
+   it are hidden (not removed), so the aura is what shows through. */
+.Root__cinema-view:has(.lyrics-lyricsContent-text, .am-lyrics) {
+  --background-base: transparent;
+  background: var(--am-glass-main) !important;
+  border-radius: var(--am-radius-md);
+  outline-color: transparent;
+  box-shadow: 0 0 0 1px var(--am-hairline);
+}
+
+.Root__top-container:has(.Root__cinema-view .lyrics-lyricsContent-text, .Root__cinema-view .am-lyrics) > :is(.Root__nav-bar, .Root__main-view) {
+  visibility: hidden;
+}
+
+/* The Now Playing panel too, unless it is open beside the view. */
+.Root__top-container:has(.Root__cinema-view .lyrics-lyricsContent-text, .Root__cinema-view .am-lyrics) > .Root__right-sidebar:not(:is([data-right-sidebar-open-duringEnter], [data-right-sidebar-open-postEnter], [data-right-sidebar-open-preExit]) *) {
+  visibility: hidden;
+}
+
+:is(.Root__main-view, .Root__cinema-view) [style*="--lyrics-color-active"] .lyrics-lyricsContent-text,
+.am-lyrics-line {
+  font-family: var(--am-font);
+  font-size: clamp(26px, 2.7vw, 40px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+/* "Find missing lyrics" (theme.js): lyrics from LRCLIB, laid over the page
+   where Spotify had none. The view is a one-cell grid, so this fills it and
+   scrolls on its own, in place of Spotify's "no lyrics" message. */
+[data-am-covered] {
+  display: none !important;
+}
+
+.am-lyrics {
+  grid-area: 1 / 1 / -1 / -1;
+  min-height: 0;
+  box-sizing: border-box;
+  /* The same centered 710px column as Spotify's own lyrics. */
+  padding: 38vh max(24px, calc(50% - 355px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+}
+
+.am-lyrics-line {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 0.6em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--spice-text);
+  text-align: start;
+  opacity: 0.36;
+  transform-origin: left center;
+  transition: opacity var(--am-dur-color) var(--am-ease), transform var(--am-dur-color) var(--am-ease);
+}
+
+button.am-lyrics-line {
+  cursor: pointer;
+}
+
+button.am-lyrics-line:hover {
+  opacity: 0.7;
+}
+
+.am-lyrics-line[data-active="true"] {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+.am-lyrics:dir(rtl) .am-lyrics-line {
+  transform-origin: right center;
+}
+
+.am-lyrics[data-synced="false"] .am-lyrics-line {
+  opacity: 0.9;
+}
+
+.am-lyrics-line:focus-visible {
+  outline: 2px solid var(--am-accent);
+  outline-offset: 4px;
+}
+
+.am-lyrics-credit {
+  margin: 2em 0 0;
+  color: var(--spice-subtext);
+  font-family: var(--am-font);
+  font-size: 12px;
+}
