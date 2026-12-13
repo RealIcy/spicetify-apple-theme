@@ -1,0 +1,16 @@
+# jsDelivr caches the main branch for up to 12 hours. Purging on every push
+# makes a new version reach Marketplace users (and their "Update Available"
+# prompt) within minutes instead.
+name: Purge CDN
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for f in theme.js user.css color.ini manifest.json; do
+            curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/$f" > /dev/null
+          done
