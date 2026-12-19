@@ -28,6 +28,8 @@
 - **⚙️ 30+ settings** in an in-app panel styled like macOS System Settings. No config files needed.
 - **🚀 From low-end to Epic.** Eco quality runs at 15 fps; **Epic** runs at your monitor's refresh rate with HDR glow, a depth layer and frosted menus.
 - **🎶 Apple-style lyrics.** Spotify's own lyrics page gets large bold lines over the flowing background. Optionally, songs Spotify has no lyrics for get synced lyrics from [LRCLIB](https://lrclib.net).
+- **💬 Themed notifications.** Spotify's pop-ups ("Added to Liked Songs", "Added to playlist" and the rest) appear as frosted-glass banners at the top center, in the theme's own style, and an **Up Next** banner shows the next song's cover, title, artist and album shortly before the current one ends.
+- **🚦 Traffic-light window buttons.** On Windows, green, yellow and red circles replace the minimize, maximize and close buttons at the top right, like a Mac window.
 - **🔔 Update prompt.** Marketplace installs get an "Update Available" prompt with a Restart button when a new version is out, even while Spotify is open.
 - **🎤 Spicy Lyrics friendly.** Its button, fullscreen and cinema modes are never covered or broken.
 
@@ -109,6 +111,9 @@ Epic switches to WebGL 2 on your dedicated GPU and falls back gracefully if some
 | | Bar tint | How solid the player bar is. Lower shows more of the background. |
 | | Display width | Width of the now-playing display (400–800 px). |
 | | Always show times | Elapsed and total time stay visible instead of appearing on hover. |
+| | Up Next notification | Shows the next song shortly before the current one ends. |
+| | Traffic-light buttons | Windows: green, yellow and red circles for zoom, minimize and close, in place of Windows' own buttons. While on, Spotify's "..." menu button is hidden too; press Alt to open that menu. |
+| | Blend window buttons | Windows, dark appearance, with traffic lights off: removes the dark strip behind Windows' own buttons. |
 | Background | Animated background | Turns the background on or off. |
 | | Style | Apple Music, Liquid, Apple Web or Blobs. |
 | | Source | **Video + cover** follows the Canvas or music video, **Cover only** doesn't. |

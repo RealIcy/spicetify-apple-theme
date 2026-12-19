@@ -1517,3 +1517,236 @@ button.am-lyrics-line:hover {
   font-family: var(--am-font);
   font-size: 12px;
 }
+
+/* --------------------------------------------------------------------------
+   13. Notifications, as glass banners: Spotify's own pop-ups ("Added to Liked
+       Songs", "Added to playlist", errors...) and the Up Next card theme.js
+       sends through the same system drop in at the top center, under the top
+       bars (theme.js measures where those end), with their content centered.
+   -------------------------------------------------------------------------- */
+.notistack-SnackbarContainer {
+  top: var(--am-banner-top, 112px) !important;
+  right: 0 !important;
+  bottom: auto !important;
+  left: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  transform: none !important;
+  align-items: center !important;
+  pointer-events: none;
+}
+
+.notistack-Snackbar [data-encore-id="box"] {
+  --background-base: var(--spice-main-elevated);
+  --text-base: var(--spice-text);
+  --text-subdued: var(--spice-subtext);
+  box-sizing: border-box;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-width: 200px;
+  max-width: min(380px, calc(100vw - 32px)) !important;
+  min-height: 44px;
+  pointer-events: auto;
+  padding: 12px 18px !important;
+  border-radius: var(--am-radius-lg) !important;
+  background-color: var(--spice-main-elevated) !important;
+  box-shadow: var(--am-shadow-pop) !important;
+  color: var(--spice-text) !important;
+  font-family: var(--am-font);
+  text-align: center !important;
+  animation: am-banner-in 0.45s var(--am-ease);
+}
+
+.notistack-Snackbar [data-encore-id="box"] > *,
+.notistack-Snackbar [data-encore-id="box"] > * > * {
+  min-width: 0;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  justify-content: center !important;
+  text-align: center !important;
+}
+
+.notistack-Snackbar [data-encore-id="box"] [data-encore-id="text"] {
+  color: inherit !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The theme's frosted glass, like the player bar: the aura and the page show
+   through, blurred. With Frosted glass off, the solid card above remains. */
+:root:not([data-am-blur="false"]) .notistack-Snackbar [data-encore-id="box"] {
+  background-color: rgba(var(--am-glass-rgb), calc(0.5 + var(--am-glass-boost))) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+}
+
+@keyframes am-banner-in {
+  from { transform: translateY(-14px) scale(0.94); }
+  to { transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notistack-Snackbar [data-encore-id="box"] {
+    animation: none;
+  }
+}
+
+.am-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+}
+
+.am-toast-art {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: calc(var(--am-radius) * 0.5);
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--am-hairline);
+}
+
+.am-toast-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.am-toast-text > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.am-toast-label {
+  color: var(--am-accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.am-toast-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.am-toast-by {
+  color: var(--spice-subtext);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* --------------------------------------------------------------------------
+   14. Window buttons (Windows). They are drawn by Windows-side code above the
+       page, on a strip of 53% black. This patch lies exactly under the strip
+       and brightens what is behind it by the inverse, so the strip cancels
+       out and the buttons sit on the bar's glass. No blur: a color correction
+       over 135 x 40 px, sized by theme.js. Dark appearance only (a light bar
+       needs the strip to keep the white glyphs readable), and not in
+       fullscreen, where Windows shows no buttons.
+   -------------------------------------------------------------------------- */
+#am-winctl {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  width: var(--am-winctl-w, 0);
+  height: var(--am-winctl-h, 0);
+  pointer-events: none;
+  -webkit-backdrop-filter: brightness(2.12);
+  backdrop-filter: brightness(2.12);
+}
+
+:root:not([data-am-scheme="dark"]) #am-winctl,
+:root[data-am-win-buttons="false"] #am-winctl,
+:root:fullscreen #am-winctl {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   15. Traffic lights (Windows): zoom, minimize and close as a Mac window's
+       three circles, at the top right where Windows' own buttons were
+       (theme.js adds them, and hides Windows' buttons, only when Spotify's
+       window service answers; data-am-lights="on" says both happened).
+       Their symbols appear while the pointer is over the group, as on macOS.
+       The fixed colors are Apple's.
+   -------------------------------------------------------------------------- */
+.Root__globalNav:has(> #am-lights) {
+  position: relative;
+}
+
+/* Windows' buttons are gone, and their dark strip with them: nothing to cancel. */
+:root[data-am-lights="on"] #am-winctl {
+  display: none;
+}
+
+#am-lights {
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  display: none;
+  gap: 8px;
+  transform: translateY(-50%);
+  -webkit-app-region: no-drag;
+}
+
+:root[data-am-lights="on"] #am-lights {
+  display: flex;
+}
+
+:root:fullscreen #am-lights {
+  display: none;
+}
+
+.am-light {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px #00000033;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.am-light-close { background-color: #ff5f57; }
+.am-light-minimize { background-color: #febc2e; }
+.am-light-zoom { background-color: #28c840; }
+
+.am-light::before,
+.am-light::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 1.5px;
+  border-radius: 1px;
+  background-color: #00000099;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+
+#am-lights:hover .am-light::before,
+#am-lights:hover .am-light:not(.am-light-minimize)::after,
+.am-light:focus-visible::before {
+  opacity: 1;
+}
+
+.am-light-close::before { transform: translate(-50%, -50%) rotate(45deg); }
+.am-light-close::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.am-light-zoom::after { transform: translate(-50%, -50%) rotate(90deg); }
+
+.am-light:active {
+  filter: brightness(0.8);
+}
+
+.am-light:focus-visible {
+  outline: 2px solid var(--am-accent);
+  outline-offset: 2px;
+}
