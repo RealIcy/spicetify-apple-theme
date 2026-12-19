@@ -103,6 +103,9 @@
     barTint: { def: 30, min: 0, max: 95, css: "--am-bar-alpha", pct: true },
     lcdWidth: { def: 560, min: 400, max: 800, css: "--am-lcd-w", unit: "px" },
     alwaysShowTime: { def: false },
+    upNext: { def: true },
+    winButtons: { def: true },
+    trafficLights: { def: true },
     mesh: { def: true },
     auraStyle: { def: "apple", options: ["apple", "liquid", "web", "blobs"] },
     auraSource: { def: "video", options: ["video", "cover"] },
@@ -301,6 +304,8 @@
       update();
       syncLyrics();
       checkForUpdate();
+      watchUpNext();
+      mountTrafficLights(); // Spotify may have redrawn its top bar
     });
     try {
       Spicetify.Platform?.History?.listen?.(() => syncLyrics());
@@ -313,7 +318,14 @@
       if (settings.findLyrics) setTimeout(lyricsViewChanged, 400);
     });
     syncLyrics(40); // Spotify may reopen on its lyrics page: that takes a while
-    Spicetify.Player.addEventListener("onplaypause", syncPlaying);
+    Spicetify.Player.addEventListener("onplaypause", () => {
+      syncPlaying();
+      watchUpNext();
+    });
+    watchUpNext();
+    fitWindowButtons();
+    mountTrafficLights();
+    setTimeout(fitWindowButtons, 4000); // once Spotify has laid its panels out
     waitForTrack();
     setTimeout(startInstallCount, 3000); // once the app is on screen
     setTimeout(checkForUpdate, 5000); // notes the version this launch loaded
@@ -411,6 +423,184 @@
     later.addEventListener("click", dismiss);
     restart.addEventListener("click", () => location.reload());
     openDialog(card, restart);
+  }
+
+  /* ----------------------------------------------------------------- up next */
+
+  // A few seconds before a song ends, Spotify's own notification (restyled in
+  // user.css) shows what plays next: cover, title, artist and album. One
+  // timer sleeps until that moment; it wakes at least every 30 s, so a seek
+  // or a pause is picked up even on Spotify versions that send no event.
+  const UP_NEXT_MS = 10000; // how long before the end
+  let upNextTimer = 0;
+  let upNextShown = ""; // "current > next" of the last notification
+
+  function watchUpNext() {
+    clearTimeout(upNextTimer);
+    if (!settings.upNext) return;
+    let wait = 30000;
+    try {
+      const state = playerState();
+      if (state && !state.isPaused && state.duration > 3 * UP_NEXT_MS) {
+        const left = state.duration - (Date.now() - state.timestamp) - state.positionAsOfTimestamp;
+        if (left > UP_NEXT_MS) wait = Math.min(wait, left - UP_NEXT_MS);
+        else if (left > 0) showUpNext(state);
+      }
+    } catch {
+      // no player state: look again later
+    }
+    upNextTimer = setTimeout(watchUpNext, wait);
+  }
+
+  function showUpNext(state) {
+    const next = state.nextItems?.[0];
+    const key = state.item?.uri + " > " + next?.uri;
+    if (!next?.name || next.uri === state.item?.uri || key === upNextShown) return;
+    if (!Spicetify.showNotification || !Spicetify.React?.createElement) return;
+    upNextShown = key;
+    const h = Spicetify.React.createElement; // names only ever go in as text
+    const cover = imageUrl(next.images?.[0]?.url);
+    const artists = (next.artists || []).map((a) => a?.name).filter(Boolean).join(", ");
+    const album = next.album?.name && next.album.name !== next.name ? next.album.name : "";
+    const by = [artists, album].filter(Boolean).join(" " + String.fromCharCode(8212) + " ");
+    Spicetify.showNotification(
+      h("div", { className: "am-toast" },
+        cover ? h("img", { className: "am-toast-art", src: cover, alt: "" }) : null,
+        h("div", { className: "am-toast-text" },
+          h("div", { className: "am-toast-label" }, "Up Next"),
+          h("div", { className: "am-toast-title" }, next.name),
+          by ? h("div", { className: "am-toast-by" }, by) : null)),
+      false,
+      6000,
+    );
+  }
+
+  /* ---------------------------------------------------------- window buttons */
+
+  // Windows draws minimize / maximize / close itself, above the page, on a
+  // strip of 53% black (135 x 40 px, not scaled by the zoom level). The page
+  // can't restyle or remove them, but it can cancel the strip: an element
+  // under it brightens what is behind by the inverse (x2.12, user.css), so the
+  // buttons sit directly on the player bar's glass. Dark appearance only: on
+  // a light bar the strip is what keeps the white glyphs readable.
+  const onWindows = () => typeof navigator !== "undefined" && String(navigator.platform || navigator.userAgent).includes("Win");
+
+  function fitWindowButtons() {
+    try {
+      // Notification banners drop in under the top bars, wherever those end.
+      const top = document.querySelector(".Root__main-view")?.getBoundingClientRect?.().top;
+      if (top > 0) html.style.setProperty("--am-banner-top", Math.round(top) + "px");
+      if (!onWindows()) return;
+      let patch = document.getElementById("am-winctl");
+      if (!patch) {
+        patch = el("div");
+        patch.id = "am-winctl";
+        patch.setAttribute("aria-hidden", "true");
+        document.body.appendChild(patch);
+        window.addEventListener?.("resize", fitWindowButtons); // zooming resizes too
+      }
+      const zoom = innerWidth / (outerWidth || innerWidth); // CSS px per window px
+      patch.style.setProperty("--am-winctl-w", 135 * zoom + "px");
+      patch.style.setProperty("--am-winctl-h", 40 * zoom + "px");
+      syncNativeButtons();
+    } catch {
+      // the buttons keep their strip
+    }
+  }
+
+  /* ---------------------------------------------------------- traffic lights */
+
+  // Windows only: zoom, minimize and close as a Mac window's three circles,
+  // at the top right in place of Windows' own buttons. They drive Spotify's
+  // own window service (the one its mini player uses), and Windows' buttons
+  // are hidden through Spotify's own "buttons visibility" call, both reached
+  // over the app's internal transport. Order of safety: the circles are added
+  // only once the window service has answered, and Windows' buttons are
+  // hidden only once the circles are on screen. If anything is missing,
+  // Windows' own buttons simply stay. Hiding lasts until Spotify restarts.
+  const WINDOW_SERVICE = "spotify.desktop.window_state_esperanto.proto.DesktopWindowState";
+  const UI_SERVICE = "spotify.desktop.update_ui_esperanto.proto.DesktopUpdateUi";
+  const WINDOW_NORMAL = 1;
+  const WINDOW_MAXIMIZED = 2;
+  const WINDOW_MINIMIZED = 3;
+  let windowTransport = null;
+  let lightsPending = false;
+  let lightsTries = 0;
+
+  // The service speaks protobuf: a state is the two bytes [field 1, value].
+  function windowCall(method, state) {
+    return windowTransport.callSingle({ service: WINDOW_SERVICE, method, payload: state ? new Uint8Array([8, state]) : new Uint8Array(0) });
+  }
+
+  // Windows' own buttons show exactly when the circles don't. Called again
+  // after a resize or a song change, since leaving fullscreen brings them back.
+  function syncNativeButtons() {
+    try {
+      if (!windowTransport) return;
+      const circles = settings.trafficLights && !!document.getElementById("am-lights")?.isConnected;
+      html.dataset.amLights = circles ? "on" : "off";
+      windowTransport
+        .callSingle({ service: UI_SERVICE, method: "SetButtonsVisibility", payload: circles ? new Uint8Array(0) : new Uint8Array([8, 1]) })
+        .catch(() => {
+          delete html.dataset.amLights; // can't be hidden: the circles step aside
+        });
+    } catch {
+      // Windows' own buttons stay as they are
+    }
+  }
+
+  async function mountTrafficLights() {
+    try {
+      if (lightsPending || !onWindows()) return;
+      if (document.getElementById("am-lights")) return syncNativeButtons();
+      const nav = document.querySelector(".Root__globalNav");
+      if (!nav) {
+        if (++lightsTries < 40) setTimeout(mountTrafficLights, 500); // Spotify is still drawing its top bar
+        return;
+      }
+      lightsPending = true;
+      if (!windowTransport) {
+        const registry = Spicetify.Platform?.Registry;
+        let transport = null;
+        for (const key of registry?._map?.keys?.() || []) {
+          if (key?.description === "EsperantoTransport") transport = registry.resolve(key);
+        }
+        if (typeof transport?.callSingle !== "function") return;
+        await transport.callSingle({ service: WINDOW_SERVICE, method: "GetWindowState", payload: new Uint8Array(0) }); // it answers: safe to offer
+        windowTransport = transport;
+      }
+      const group = el("div");
+      group.id = "am-lights";
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", "Window");
+      const light = (name, label, action) => {
+        const b = el("button", "am-light am-light-" + name);
+        b.type = "button";
+        b.setAttribute("aria-label", label);
+        b.setAttribute("title", label);
+        b.addEventListener("click", () => {
+          Promise.resolve()
+            .then(action)
+            .catch(() => {
+              // the window service refused: Windows' own buttons still work
+            });
+        });
+        group.appendChild(b);
+      };
+      // Mac colors, with close kept in the corner where Windows users reach for it.
+      light("zoom", "Zoom", async () => {
+        const now = await windowCall("GetWindowState");
+        await windowCall("SetWindowState", now?.[1] === WINDOW_MAXIMIZED ? WINDOW_NORMAL : WINDOW_MAXIMIZED);
+      });
+      light("minimize", "Minimize", () => windowCall("SetWindowState", WINDOW_MINIMIZED));
+      light("close", "Close", () => windowCall("CloseWindow"));
+      nav.appendChild(group);
+      syncNativeButtons();
+    } catch {
+      // no window service: no traffic lights
+    } finally {
+      lightsPending = false;
+    }
   }
 
   /* ---------------------------------------------------------- missing lyrics */
@@ -1587,9 +1777,14 @@
     const data = Spicetify.Player.data;
     const meta = (data?.item || data?.track)?.metadata; // .track on older Spicetify
     const sizes = large ? ["image_url", "image_large_url", "image_small_url"] : ["image_small_url", "image_url", "image_large_url"];
-    const raw = [...sizes, "image_xlarge_url"].map((k) => meta?.[k]).find(Boolean) || "";
+    return imageUrl([...sizes, "image_xlarge_url"].map((k) => meta?.[k]).find(Boolean));
+  }
+
+  // Spotify's image ids ("spotify:image:...") as addresses; anything that is not a web address is dropped.
+  function imageUrl(raw) {
+    raw = typeof raw === "string" ? raw : "";
     if (raw.startsWith("spotify:image:")) return "https://i.scdn.co/image/" + raw.slice("spotify:image:".length);
-    return /^https?:\/\//.test(raw) ? raw : "";
+    return raw.startsWith("https://") || raw.startsWith("http://") ? raw : "";
   }
 
   function update() {
@@ -1798,6 +1993,9 @@
       ["barTint", "Bar tint", "How solid the player bar is. Lower shows more of the background.", "%"],
       ["lcdWidth", "Display width", "Width of the now-playing display.", "px"],
       ["alwaysShowTime", "Always show times", "Elapsed and total time without hovering."],
+      ["upNext", "Up Next notification", "Shows the next song shortly before the current one ends."],
+      ["trafficLights", "Traffic-light buttons", "Windows: green, yellow and red circles for zoom, minimize and close, like a Mac window, in place of Windows' own buttons."],
+      ["winButtons", "Blend window buttons", "Windows, dark appearance, with traffic lights off: removes the dark strip behind Windows' own buttons."],
     ]],
     ["Background", [
       ["mesh", "Animated background", "The artwork flowing behind the window."],
@@ -1861,6 +2059,7 @@
       saveSettings();
       refresh();
       syncLyrics();
+      syncNativeButtons();
       root.replaceChildren(...panel(root)); // redraw the controls at their defaults
     });
     nodes.push(reset);
@@ -1873,6 +2072,8 @@
     if (value === true && (key === "dynamicColors" || key === "mesh")) refresh();
     if (key === "countInstall") answerInstallCount();
     if (key === "findLyrics") syncLyrics();
+    if (key === "upNext") watchUpNext();
+    if (key === "trafficLights") syncNativeButtons();
   }
 
   function control(key, label, extra) {
