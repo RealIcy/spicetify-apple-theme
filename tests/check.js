@@ -71,7 +71,7 @@ ok(blurred.filter(epicOnly).length >= 3 && !blurred.some((s) => /Root__(main-vie
 const transitions = flat.match(/transition\s*:[^;}]+/g) || [];
 ok(transitions.every((t) => t.replace(/transition\s*:/, "").split(",").every((p) => /^\s*(transform|opacity)\b/.test(p))), "transitions only transform/opacity");
 const keyframes = [...flat.matchAll(/@keyframes[^{]+\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]);
-ok(keyframes.length === 5 && keyframes.every((k) => [...k.matchAll(/\{([^{}]*)\}/g)].every((f) => /^\s*transform:[^;]+;?\s*$/.test(f[1]))), "orb keyframes animate transform only");
+ok(keyframes.length === 9 && keyframes.every((k) => [...k.matchAll(/\{([^{}]*)\}/g)].every((f) => f[1].split(";").every((d) => !d.trim() || /^\s*(transform|opacity|scale|translate)\s*:/.test(d)))), "keyframes animate only transform, opacity, scale and translate");
 const meshRule = rules.find((r) => r.sel === "#am-mesh-bg");
 ok(/z-index:\s*0/.test(meshRule.decl) && /pointer-events:\s*none/.test(meshRule.decl), "mesh is z-index 0 and click-through");
 ok(!rules.some((r) => /am-orb/.test(r.sel) && /(^|[;\s])filter\s*:/.test(r.decl)), "orbs use no filter");
@@ -142,6 +142,8 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
   const notes = []; // what was sent to Spotify's notifications
   const nav = makeEl("div"); // Spotify's top bar
   const calls = []; // what was asked of Spotify's window services
+  const pushed = []; // page changes asked of Spotify
+  const fades = []; // view transitions started
   const transportKey = Symbol("EsperantoTransport");
   const transport = { callSingle: (c) => (calls.push({ service: c.service.split(".").pop(), method: c.method, payload: [...c.payload] }), Promise.resolve(c.method === "GetWindowState" ? new Uint8Array([8, 1]) : new Uint8Array(0))) };
   let lyricsTimer = null;
@@ -173,6 +175,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
       hidden: false,
       currentScript: scriptSrc ? { src: scriptSrc } : null,
       querySelector: (sel) => (sel === ".Root__globalNav" ? nav : path === "/lyrics" ? lyricsHost : null),
+      startViewTransition: (cb) => (fades.push(pushed.length), { finished: Promise.resolve(cb()) }), // records what had navigated before the picture
       getElementById: (id) => [...body.children, ...nav.children].find((c) => c.id === id && !c.removed) || null,
       createElement: makeEl,
       addEventListener: (type, fn) => type === "keydown" && keyListeners.add(fn),
@@ -189,7 +192,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
         data: { item: { uri: "spotify:track:abc123", metadata: { image_small_url: "spotify:image:abc", title: "Song", artist_name: "Artist", album_title: "Album", duration: "200000" } } },
       },
       // Spicetify.Player.origin is left unset, as on Spotify versions where its helpers break.
-      Platform: { Registry: { _map: new Map([[transportKey, transport]]), resolve: (k) => (k === transportKey ? transport : null) }, History: { location: { pathname: path || "/" }, listen() {} }, PlayerAPI: { _state: playerState, seekTo: (ms) => (playerState.positionAsOfTimestamp = ms) } },
+      Platform: { Registry: { _map: new Map([[transportKey, transport]]), resolve: (k) => (k === transportKey ? transport : null) }, History: { location: { pathname: path || "/" }, listen() {}, push: (to) => void pushed.push(to) }, PlayerAPI: { _state: playerState, seekTo: (ms) => (playerState.positionAsOfTimestamp = ms) } },
       Menu: {
         Item: class {
           constructor(name, enabled, onClick) {
@@ -209,7 +212,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
   // Tests run against the placeholder counter address unless they pass their own.
   const src = read("theme.js").replace(/const INSTALL_URL = "[^"]*";/, `const INSTALL_URL = "${installUrl || "https://applemusic-installs.YOUR-SUBDOMAIN.workers.dev/install"}";`);
   vm.runInNewContext(src, ctx);
-  return { nav, calls, notes, playerState, lyricsHost, events, reloads: () => reloads, seekTo: (ms) => ((playerState.positionAsOfTimestamp = ms), lyricsTimer?.()), position: () => playerState.positionAsOfTimestamp, ticking: () => !!lyricsTimer, html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
+  return { pushed, fades, nav, calls, notes, playerState, lyricsHost, events, reloads: () => reloads, seekTo: (ms) => ((playerState.positionAsOfTimestamp = ms), lyricsTimer?.()), position: () => playerState.positionAsOfTimestamp, ticking: () => !!lyricsTimer, html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -457,6 +460,8 @@ const rgbToL = (rgb) => {
     const group = lights(t);
     ok(group && group.children.map((b) => b.getAttribute("aria-label")).join() === "Zoom,Minimize,Close" && t.html.dataset.amLights === "on", "on Windows three labelled circles are added: zoom, minimize, close");
     ok(t.calls[0].method === "GetWindowState" && last(t).service === "DesktopUpdateUi" && last(t).method === "SetButtonsVisibility" && last(t).payload.length === 0, "Windows' own buttons are hidden only after the window service answered");
+    const heights = (tt) => tt.calls.filter((c) => c.method === "UpdateTitlebarHeight").map((c) => c.payload.join());
+    ok(heights(t).pop() === "8,1", "the invisible native buttons' click zone is shrunk to 1 px under the circles");
     group.children[1].click();
     await settle();
     ok(last(t).method === "SetWindowState" && last(t).payload.join() === "8,3", "the yellow circle minimizes");
@@ -471,9 +476,15 @@ const rgbToL = (rgb) => {
     lightRow.children[1].click();
     await settle();
     ok(t.html.dataset.amLights === "off" && last(t).method === "SetButtonsVisibility" && last(t).payload.join() === "8,1", "turning the setting off brings Windows' own buttons back");
+    ok(heights(t).pop() !== "8,1", "and gives the title bar its height back");
 
     t = loadTheme({ mainRgb: "28,28,30" });
     await settle();
+    const history = t.ctx.Spicetify.Platform.History;
+    history.push("/playlist/x");
+    ok(t.fades.join() === "0" && t.pushed.join() === "/playlist/x" && t.html.dataset.amPageFade === "true", "going to another page navigates once, inside a cross-fade");
+    history.push("/");
+    ok(t.fades.length === 1 && t.pushed.length === 2, "the current page (or a second click mid-fade) navigates plainly");
     ok(!lights(t) && t.calls.length === 0, "on other systems nothing is added and nothing is called");
   }
 
@@ -532,7 +543,7 @@ const rgbToL = (rgb) => {
   const walk = (n) => (n.dataset?.key ? (rows[n.dataset.key] = n) : n.children.forEach(walk));
   walk(content);
   const saved = () => JSON.parse(t.store.get("am_theme_settings"));
-  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 35, `modal shows all 35 settings (got ${Object.keys(rows).length})`);
+  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 36, `modal shows all 36 settings (got ${Object.keys(rows).length})`);
   const control = (key) => rows[key].children[1];
   const meshSwitch = control("mesh");
   meshSwitch.click();

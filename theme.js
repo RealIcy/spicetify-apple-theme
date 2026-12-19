@@ -120,6 +120,7 @@
     glow: { def: 35, min: 0, max: 100 },
     depth: { def: true },
     blur: { def: true },
+    animations: { def: true },
     blurStrength: { def: 20, min: 0, max: 40, css: "--am-blur-radius", unit: "px" },
     glass: { def: 20, min: 0, max: 95, css: "--am-glass-alpha", pct: true },
     sidebarTint: { def: 30, min: 0, max: 95, css: "--am-side-alpha", pct: true },
@@ -305,8 +306,10 @@
       syncLyrics();
       checkForUpdate();
       watchUpNext();
+      easeCover();
       mountTrafficLights(); // Spotify may have redrawn its top bar
     });
+    fadePages();
     try {
       Spicetify.Platform?.History?.listen?.(() => syncLyrics());
     } catch {
@@ -498,6 +501,7 @@
         patch.setAttribute("aria-hidden", "true");
         document.body.appendChild(patch);
         window.addEventListener?.("resize", fitWindowButtons); // zooming resizes too
+        window.addEventListener?.("resize", () => setTimeout(syncNativeButtons, 1000)); // after Spotify re-sets its title bar on zoom
       }
       const zoom = innerWidth / (outerWidth || innerWidth); // CSS px per window px
       patch.style.setProperty("--am-winctl-w", 135 * zoom + "px");
@@ -505,6 +509,87 @@
       syncNativeButtons();
     } catch {
       // the buttons keep their strip
+    }
+  }
+
+  // Going to another page cross-fades: the old page fades out as the new one
+  // fades up. Spotify swaps pages in one step, so there is nothing left to
+  // fade out by the time CSS could see it; instead the browser's own view
+  // transition takes a picture of the page area first, lets Spotify navigate,
+  // and blends the two. Only the page area takes part (the bars, sidebars and
+  // background stay live), and only for the length of the fade. Whatever goes
+  // wrong, the navigation itself always happens, exactly once.
+  // Never on a Spicy Lyrics page, never with reduced motion.
+  let fadeTries = 0;
+  function fadePages() {
+    try {
+      if (typeof document.startViewTransition !== "function") return;
+      const history = Spicetify.Platform?.History;
+      if (!history) {
+        if (++fadeTries < 40) setTimeout(fadePages, 500); // Spotify's router comes up after the theme
+        return;
+      }
+      const path = (to) => String(typeof to === "string" ? to : to?.pathname || "").split("?")[0];
+      let busy = false;
+      for (const name of ["push", "goBack", "goForward"]) {
+        const original = history[name];
+        if (typeof original !== "function") continue;
+        history[name] = function (...args) {
+          let went = false;
+          let result;
+          const go = () => {
+            if (!went) {
+              went = true;
+              result = original.apply(this, args);
+            }
+            return result;
+          };
+          try {
+            const here = path(history.location);
+            const there = name === "push" ? path(args[0]) : "";
+            const skip =
+              busy ||
+              !settings.animations ||
+              document.hidden ||
+              window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
+              (name === "push" && (!there || there === here || (here.startsWith("/search") && there.startsWith("/search")))) ||
+              /spicy/i.test(here + there) ||
+              document.querySelector(".Root__main-view #SpicyLyricsPage"); // its page, not its card beside it
+            if (skip) return go();
+            busy = true;
+            html.dataset.amPageFade = "true";
+            const end = () => {
+              busy = false;
+              delete html.dataset.amPageFade;
+            };
+            const transition = document.startViewTransition(() => {
+              go(); // the new page is shown live, so there is nothing to wait for
+            });
+            Promise.resolve(transition?.finished).then(end, end);
+            setTimeout(end, 1500); // whatever happens, the page area is released
+            return undefined; // the navigation happens inside the transition
+          } catch {
+            busy = false;
+            delete html.dataset.amPageFade;
+            return go();
+          }
+        };
+      }
+    } catch {
+      // pages simply swap
+    }
+  }
+
+  // The Now Playing panel swaps its cover in place, which CSS can't see, so
+  // the new one is eased in from here. Opacity and scale only.
+  function easeCover() {
+    try {
+      if (!settings.animations || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+      document
+        .querySelector(".main-nowPlayingView-coverArtContainer")
+        ?.animate?.([{ opacity: 0.35, scale: "0.96" }, { opacity: 1, scale: "1" }], { duration: 450, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    } catch {
+      // the cover simply swaps
     }
   }
 
@@ -539,6 +624,14 @@
       if (!windowTransport) return;
       const circles = settings.trafficLights && !!document.getElementById("am-lights")?.isConnected;
       html.dataset.amLights = circles ? "on" : "off";
+      // Hidden or not, Windows' buttons keep catching clicks over the whole
+      // title bar height (yellow landed on the invisible close button), so
+      // that height is shrunk to 1 px under the circles. Spotify's own value
+      // is 64 CSS px, given in window px. Dragging the bar is unaffected.
+      const height = circles ? 1 : Math.round((64 * (outerWidth || innerWidth)) / innerWidth) || 64;
+      windowTransport
+        .callSingle({ service: UI_SERVICE, method: "UpdateTitlebarHeight", payload: new Uint8Array(height < 128 ? [8, height] : [8, (height & 127) | 128, height >> 7]) })
+        .catch(() => {});
       windowTransport
         .callSingle({ service: UI_SERVICE, method: "SetButtonsVisibility", payload: circles ? new Uint8Array(0) : new Uint8Array([8, 1]) })
         .catch(() => {
@@ -2014,6 +2107,7 @@
     ]],
     ["Glass", [
       ["blur", "Frosted glass", "Blur behind the player bar and sidebar. Turn off on low-end PCs."],
+      ["animations", "Animations", "Pages, menus and dialogs ease in, covers lift on hover. Movement and fades only, so it stays light."],
       ["blurStrength", "Blur strength", "How frosted the player bar and sidebar are.", "px"],
       ["glass", "Panel tint", "The main page. Lower lets more of the background through.", "%"],
       ["sidebarTint", "Sidebar tint", "Your Library and the Now Playing panel.", "%"],

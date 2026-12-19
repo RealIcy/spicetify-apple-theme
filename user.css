@@ -341,7 +341,10 @@ html {
 }
 
 /* Spotify's inner wrappers paint opaque backgrounds (including the inline
-   cover-color header gradients). Clear them so the aura reaches the glass. */
+   cover-color header gradients). Clear them so the aura reaches the glass.
+   The last three are the solid sheet under an artist's page and under mixed
+   and collaborative playlists (the artist's has no name of its own, so it
+   is found by the action bar backdrop it holds). */
 body,
 #main,
 .main-view-container,
@@ -351,9 +354,41 @@ body,
 .main-home-home,
 .main-home-homeHeader,
 .main-entityHeader-backgroundColor,
-.main-actionBarBackground-background {
+.main-actionBarBackground-background,
+.playlist-playlist-playlistContent,
+.playlist-playlist-actionBarBackground-background,
+.main-view-container__scroll-node-child section :has(> .main-actionBarBackground-background) {
   background: transparent !important;
   background-color: transparent !important;
+}
+
+/* Scrolling a playlist, album or artist brings in a bar with its name, which
+   Spotify paints in the cover's color under a dark veil, and pins the column
+   titles below it on a solid fill. Both take the panel's own tint instead
+   (dense enough to read over the rows passing beneath), so they read as one
+   bar. The column titles only use these two variables while pinned. */
+.Root__main-view {
+  --am-bar-tint: rgba(var(--am-glass-rgb), 0.9);
+}
+
+.main-topBar-background {
+  border-radius: var(--am-radius-md) var(--am-radius-md) 0 0 !important;
+  background: var(--am-bar-tint) !important;
+}
+
+/* The second one is the dark radial veil over a mixed playlist's header. */
+.main-topBar-background::after,
+.playlist-playlist-mixingBackground::after {
+  display: none !important;
+}
+
+.main-topBar-overlay {
+  background-color: transparent !important;
+}
+
+.main-trackList-trackListHeader {
+  --background-highlight: var(--am-bar-tint);
+  --spice-player: var(--am-bar-tint);
 }
 
 /* Glass tint lives only on the top-level panels. No backdrop-filter here:
@@ -1020,6 +1055,16 @@ body,
 
 :root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.GenericModal, .main-trackCreditsModal-container, .main-trackCreditsModalV2-container, .spicetify-popup, .am-consent) {
   background-color: rgba(var(--am-glass-rgb), 0.72) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+}
+
+/* The pinned page bar and column titles become frosted glass too. */
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) .Root__main-view {
+  --am-bar-tint: rgba(var(--am-glass-rgb), calc(0.55 + var(--am-glass-boost)));
+}
+
+:root[data-am-quality="epic"]:not([data-am-blur="false"]) :is(.main-topBar-background, .main-trackList-trackListHeader) {
   -webkit-backdrop-filter: var(--am-blur);
   backdrop-filter: var(--am-blur);
 }
@@ -1749,4 +1794,103 @@ button.am-lyrics-line:hover {
 .am-light:focus-visible {
   outline: 2px solid var(--am-accent);
   outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   16. Motion ("Animations" setting). Only opacity and the standalone scale /
+       translate properties move, which the compositor runs without layout or
+       paint, and which leave any transform Spotify positions things with
+       untouched. Entrances run once, when Spotify adds the element; song rows
+       are never animated. Reduced motion turns all of it off.
+   -------------------------------------------------------------------------- */
+@keyframes am-page-in {
+  from { opacity: 0; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes am-pop-in {
+  from { opacity: 0; scale: 0.94; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes am-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes am-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Page cross-fade (theme.js sets data-am-page-fade for its length only): the
+   old page's picture fades out over the page area; everything else stays
+   live and clickable. */
+:root[data-am-page-fade] {
+  view-transition-name: none;
+}
+
+:root[data-am-page-fade] .main-view-container {
+  view-transition-name: am-page;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(am-page) {
+  animation: am-fade-out 0.16s ease-out both;
+}
+
+/* The new page is shown live, not as a picture: its own entrance below is
+   the fade-in, and it plays once. */
+::view-transition-new(am-page) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Each page is a new child of Spotify's <main>: it fades up into place.
+     Never Spicy Lyrics' page, nor anything that holds it. */
+  :root:not([data-am-animations="false"]) .main-view-container__scroll-node-child > main > :not(#SpicyLyricsPage):not(:has(#SpicyLyricsPage)):not(#SpicyLyricsPage *) {
+    animation: am-page-in 0.38s var(--am-ease);
+  }
+
+  /* Menus and popovers grow from the side they are attached to. Spotify
+     positions their outer box (which carries data-placement); only the
+     menu inside it, or the popover's own box, is scaled. */
+  :root:not([data-am-animations="false"]) :is([data-encore-id="menu"], .tippy-box) {
+    transform-origin: left top;
+    animation: am-pop-in 0.22s var(--am-ease);
+  }
+
+  :root:not([data-am-animations="false"]) :is([data-placement="bottom"] [data-encore-id="menu"], .tippy-box[data-placement="bottom"]) { transform-origin: center top; }
+  :root:not([data-am-animations="false"]) :is([data-placement="bottom-end"] [data-encore-id="menu"], .tippy-box[data-placement="bottom-end"]) { transform-origin: right top; }
+  :root:not([data-am-animations="false"]) :is([data-placement="top"] [data-encore-id="menu"], .tippy-box[data-placement="top"]) { transform-origin: center bottom; }
+  :root:not([data-am-animations="false"]) :is([data-placement="top-start"] [data-encore-id="menu"], .tippy-box[data-placement="top-start"]) { transform-origin: left bottom; }
+  :root:not([data-am-animations="false"]) :is([data-placement="top-end"] [data-encore-id="menu"], .tippy-box[data-placement="top-end"]) { transform-origin: right bottom; }
+  :root:not([data-am-animations="false"]) :is([data-placement^="left"] [data-encore-id="menu"], .tippy-box[data-placement^="left"]) { transform-origin: right center; }
+  :root:not([data-am-animations="false"]) :is([data-placement^="right"] [data-encore-id="menu"], .tippy-box[data-placement^="right"]) { transform-origin: left center; }
+
+  /* Dialogs: the veil fades, the sheet grows a little. */
+  :root:not([data-am-animations="false"]) .GenericModal__overlay {
+    animation: am-fade-in 0.25s var(--am-ease);
+  }
+
+  :root:not([data-am-animations="false"]) .GenericModal {
+    animation: am-pop-in 0.32s var(--am-ease);
+  }
+
+  /* The pinned page bar fades in instead of snapping. */
+  :root:not([data-am-animations="false"]) .main-topBar-background {
+    transition: opacity var(--am-dur) var(--am-ease) !important;
+  }
+
+  /* Covers lift slightly under the pointer. */
+  :root:not([data-am-animations="false"]) .main-cardImage-imageWrapper {
+    transition: transform var(--am-dur) var(--am-ease);
+  }
+
+  :root:not([data-am-animations="false"]) .main-card-card:hover .main-cardImage-imageWrapper {
+    transform: scale(1.03);
+  }
 }
