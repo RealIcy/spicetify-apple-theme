@@ -128,6 +128,7 @@ Epic switches to WebGL 2 on your dedicated GPU and falls back gracefully if some
 | | Glow | *(Epic)* How much bright areas bleed light. |
 | | Depth layer | *(Epic)* A slower second layer showing through drifting pockets. Blacks stay black. |
 | Glass | Frosted glass | Blur behind the bar and sidebar. Turn it off on low-end PCs. |
+| | Animations | Pages, menus and dialogs ease in, covers lift on hover. Off automatically when Windows' reduced motion is on. |
 | | Blur strength | How frosted the glass is. |
 | | Panel tint / Sidebar tint | How solid the main page and the sidebars are. |
 | | Corner radius | Rounding of panels, cards, covers and menus. |
