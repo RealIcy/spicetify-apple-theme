@@ -88,7 +88,8 @@ The theme's creator and the install counter never collect:
 The theme saves a few entries in Spotify's local storage on your computer:
 - `am_theme_settings`: your theme settings;
 - `am_install_asked`: whether you've answered the prompt;
-- `am_install_counted`: whether your install was counted.
+- `am_install_counted`: whether your install was counted;
+- `am_news_seen`: which "What's New" card you have already seen.
 
 They never leave your computer.
 

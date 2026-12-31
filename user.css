@@ -755,6 +755,9 @@ body,
   width: auto !important;
   height: calc(var(--am-lcd-h) - 2px);
   margin: 0 1px 0 calc(var(--am-lcd-h) - 1px);
+  /* Some extensions pad this row's left side for Spotify's stock bar, which
+     here would shorten the scrub line and push it off center. */
+  padding: 0 !important;
   overflow: hidden;
   border-bottom-right-radius: 5px;
   pointer-events: none;
@@ -997,6 +1000,14 @@ body,
 
 .main-card-PlayButtonContainer button[data-testid="play-button"] > span {
   box-shadow: none !important;
+}
+
+/* Home's shortcut tiles: glass like the rows, instead of a solid grey. */
+.view-homeShortcutsGrid-shortcut {
+  --background-tinted-base: var(--am-fill-hover);
+  --background-tinted-highlight: var(--am-fill-glyph-hover);
+  --background-tinted-press: var(--am-fill-hover);
+  border-radius: var(--am-radius-sm) !important;
 }
 
 /* Accent buttons (playlist Play button etc.): white glyph on red, both schemes. */
@@ -1892,5 +1903,453 @@ button.am-lyrics-line:hover {
 
   :root:not([data-am-animations="false"]) .main-card-card:hover .main-cardImage-imageWrapper {
     transform: scale(1.03);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   17. Design v2, "Liquid Glass" (settings: Design). Everything above is the
+       classic design (v1) and stays as it is; these rules apply only while
+       data-am-design="v2". The layout follows Mystify's Liquid Glass look
+       (github.com/Angelydapeely56/Mystify, MIT; no code is shared): the
+       sidebars float as rounded glass islands, the page lies straight on the
+       background, and the player is a capsule floating over the bottom of
+       the page. theme.js also sets data-am-bar="bottom" in v2, so none of
+       the top-bar rules above apply.
+   -------------------------------------------------------------------------- */
+:root[data-am-design="v2"] {
+  /* The Corner radius and Panel spacing settings still steer these. */
+  --am-radius-lg: calc(var(--am-radius) + 14px);
+  --am-radius-md: calc(var(--am-radius) + 10px);
+  --am-radius-sm: calc(var(--am-radius) + 2px);
+  --am-island-edge: inset 0 0 0 1px var(--am-hairline), inset 0 1px 0 var(--am-hairline);
+  --am-capsule-h: 72px;
+  --am-lcd-h: 52px; /* the cover's slot inside the capsule */
+}
+
+/* 17a. Grid: the player's row stays in the template (Spotify's lyrics view
+   is placed against its edge) but takes no height; the capsule itself lies
+   in the page's cell. Panel tint becomes one veil over the whole window. */
+:root[data-am-design="v2"] .Root__top-container {
+  --panel-gap: calc(var(--am-gap) + 4px) !important;
+  --now-playing-bar-height: 0px;
+  grid-template:
+    "top-banner top-banner top-banner"
+    "global-nav global-nav global-nav"
+    "left-sidebar main-view right-sidebar" 1fr
+    "now-playing-bar now-playing-bar now-playing-bar" 0px
+    / auto 1fr !important;
+  background-color: var(--am-glass-main) !important;
+}
+
+:root[data-am-design="v2"] .Root__main-view {
+  background: transparent !important;
+  box-shadow: none;
+}
+
+/* Room under every page, so its last rows can scroll clear of the capsule. */
+:root[data-am-design="v2"] .main-view-container__scroll-node-child > main::after {
+  content: "";
+  display: block;
+  height: calc(var(--am-capsule-h) + 28px);
+}
+
+/* 17b. Islands. */
+:root[data-am-design="v2"] :is(.Root__nav-bar, .Root__right-sidebar) {
+  border-radius: var(--am-radius-lg) !important;
+  box-shadow: var(--am-island-edge);
+}
+
+:root[data-am-design="v2"][data-am-outlines="false"] .Root__right-sidebar {
+  box-shadow: none;
+}
+
+:root[data-am-design="v2"] .main-topBar-background {
+  border-radius: var(--am-radius-md) !important;
+}
+
+:root[data-am-design="v2"] .main-globalNav-searchInputContainer .main-topBar-searchBar {
+  background: rgba(var(--am-glass-rgb), 0.32) !important;
+  box-shadow: inset 0 0 0 1px var(--am-lcd-border);
+}
+
+:root[data-am-design="v2"] .view-homeShortcutsGrid-shortcut {
+  box-shadow: inset 0 0 0 1px var(--am-hairline);
+}
+
+/* 17c. The capsule. */
+:root[data-am-design="v2"] .Root__now-playing-bar {
+  grid-area: main-view;
+  align-self: end;
+  justify-self: center;
+  box-sizing: border-box;
+  width: min(calc(100% - 32px), 1040px);
+  min-width: 0;
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+  container: am-capsule / inline-size; /* its own width decides what fits, below */
+  border-radius: calc(var(--am-capsule-h) / 2);
+  background-color: rgba(var(--am-glass-rgb), calc(0.5 + var(--am-bar-alpha) * 0.5 + var(--am-glass-boost))) !important;
+  box-shadow: var(--am-shadow-pop), inset 0 1px 0 var(--am-hairline);
+}
+
+:root[data-am-design="v2"][data-am-blur="false"] .Root__now-playing-bar {
+  background-color: var(--spice-sidebar) !important;
+}
+
+:root[data-am-design="v2"][data-am-outlines="false"] .Root__now-playing-bar {
+  box-shadow: 0 12px 40px rgba(var(--spice-rgb-shadow), 0.28) !important;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-container {
+  min-width: 0;
+}
+
+/* [ cover, title, artist, like | buttons over the progress bar | extras ] */
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 46%) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "widget buttons extra"
+    "widget progress extra";
+  align-content: center;
+  column-gap: 20px;
+  height: var(--am-capsule-h) !important;
+  padding-inline: 14px; /* equal sides: the middle column is the capsule's middle */
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar::before {
+  display: none;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"] {
+  grid-area: widget;
+  justify-self: start;
+  width: min(100%, 340px);
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"]::before,
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] {
+  border-radius: var(--am-radius-sm);
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] > div,
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="cover-art-container"] :is(.main-nowPlayingWidget-coverArt, .main-nowPlayingWidget-coverArtContainer, .main-coverSlotCollapsed-container, .cover-art, .cover-art-image, [data-testid="cover-drop-target"], [data-testid="cover-art-button"], [data-testid="video-player-npb"], img, video) {
+  border-radius: var(--am-radius-sm) !important;
+}
+
+/* Title and artist: left-aligned beside the cover. */
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo {
+  padding: 0 6px 0 12px;
+  align-items: flex-start;
+  text-align: start;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo > *,
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar :is([data-testid="context-item-info-title"], [data-testid="context-item-info-subtitles"], .main-trackInfo-artists) {
+  justify-content: flex-start;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo > :not(:has(.main-trackInfo-artists)) :is(a, span),
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="context-item-info-title"] {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 18px !important;
+}
+
+/* The quality badge sits under the artist, as a third line. */
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .main-nowPlayingWidget-trackInfo:has([data-testid="context-item-info-quality"]) {
+  padding-bottom: 14px;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .main-trackInfo-artists ~ * {
+  top: auto;
+  bottom: 3px;
+  left: calc(var(--am-lcd-h) + 12px);
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"] > [data-npb-secondary] {
+  align-self: center;
+  margin-top: 0;
+  opacity: 1;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .player-controls__buttons {
+  grid-area: buttons;
+  justify-self: center;
+  gap: 6px;
+}
+
+/* Play / pause: a solid disc in the text color, as on the capsule it copies. */
+:root[data-am-design="v2"] .Root__now-playing-bar [data-testid="control-button-playpause"] {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  background-color: var(--spice-text) !important;
+  color: var(--spice-main) !important;
+}
+
+:root[data-am-design="v2"] .Root__now-playing-bar [data-testid="control-button-playpause"] span {
+  --text-base: var(--spice-main);
+  --essential-base: var(--spice-main);
+  color: var(--spice-main) !important;
+}
+
+:root[data-am-design="v2"] .Root__now-playing-bar [data-testid="control-button-playpause"] :is(svg, path) {
+  fill: var(--spice-main) !important;
+}
+
+:root[data-am-design="v2"] .Root__now-playing-bar [data-testid="control-button-playpause"] svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Progress: its own row under the buttons, times always showing. */
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-bar {
+  grid-area: progress;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center !important;
+  gap: 8px;
+  height: 16px;
+  margin: 0;
+  overflow: visible;
+  border-radius: 0;
+  pointer-events: auto;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-bar :is([data-testid="playback-position"], [data-testid="playback-duration"]) {
+  position: relative; /* Spotify's number is laid over this box */
+  bottom: auto;
+  left: auto;
+  right: auto;
+  flex: none;
+  min-width: 34px !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+  opacity: 1;
+}
+
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-bar > div:not([data-testid]) {
+  flex: 1 1 0 !important;
+  width: auto;
+  align-items: center !important;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-progressbar {
+  height: 12px !important;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-bar .progress-bar {
+  --progress-bar-height: 4px;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-bar :is([data-testid="progress-bar-background"], .x-progressBar-progressBarBg) {
+  top: 50% !important;
+  bottom: auto;
+  transform: translateY(-50%) !important;
+  transform-origin: 50% 50%;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .playback-bar .progress-bar:hover :is([data-testid="progress-bar-background"], .x-progressBar-progressBarBg) {
+  transform: translateY(-50%) scaleY(1.5) !important;
+}
+
+/* 17d. A narrow capsule (small window, or both sidebars open) keeps the
+   buttons whole and gives up the rest in steps: first the volume slider
+   shortens and the song's text narrows, then the slider, the like button and
+   the quality badge go (the speaker button still mutes). */
+@container am-capsule (max-width: 900px) {
+  :root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar {
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 38%) auto;
+    column-gap: 12px;
+    padding-inline: 10px 14px;
+  }
+}
+
+@container am-capsule (max-width: 720px) {
+  :root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar .main-trackInfo-artists ~ *,
+  :root[data-am-design="v2"] .main-nowPlayingBar-nowPlayingBar [data-testid="now-playing-widget-v2"] > [data-npb-secondary] {
+    display: none;
+  }
+}
+
+/* 17e. Volume: only the speaker button shows. Pointing at it, or reaching
+   Spotify's volume control with the keyboard, raises a vertical slider above
+   it (theme.js adds .am-volume and moves its fill). Spotify's sideways bar is
+   hidden; its keyboard input stays, hidden as Spotify has it. */
+.am-volume {
+  display: none;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-volumeBar {
+  --slider-width: 0px !important;
+  position: relative;
+  margin-inline-end: 0;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-volumeBar .progress-bar {
+  display: none;
+}
+
+:root[data-am-design="v2"] .am-volume {
+  display: block;
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 44px;
+  height: 140px;
+  padding: 10px 8px;
+  border-radius: 22px;
+  background-color: var(--spice-main-elevated);
+  box-shadow: var(--am-shadow-pop);
+  cursor: pointer;
+  touch-action: none;
+  opacity: 0;
+  pointer-events: none;
+  translate: -50% 6px;
+  transition: opacity var(--am-dur) var(--am-ease), translate var(--am-dur) var(--am-ease);
+}
+
+/* Keeps the pointer "inside" while it crosses the gap up to the slider. */
+:root[data-am-design="v2"] .am-volume::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 14px;
+}
+
+:root[data-am-design="v2"] .main-nowPlayingBar-volumeBar:is(:hover, :focus-within) .am-volume,
+:root[data-am-design="v2"] .am-volume[data-drag] {
+  opacity: 1;
+  pointer-events: auto;
+  translate: -50% 0;
+}
+
+.am-volume-track {
+  height: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--am-track);
+}
+
+/* The fill is scaled, not resized, and eases to each new level: a click
+   glides there, a drag follows a touch behind. */
+.am-volume-fill {
+  height: 100%;
+  background-color: var(--am-accent);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform calc(var(--am-dur) * 0.6) var(--am-ease);
+}
+
+.am-volume[data-drag] .am-volume-fill {
+  transition-duration: calc(var(--am-dur) * 0.25);
+}
+
+/* 17f. With Your Library open, its island rises to the top of the window and
+   takes the left of the top bar with it: back and forward, the extensions'
+   buttons, and the profile button (with its menu) in the island's top right
+   corner. Search centers over what is left. theme.js measures the library
+   (--am-side-x, --am-side-w) and says when it is wide enough for this
+   (data-am-side="wide"); collapsed, the top bar stays as Spotify lays it out. */
+:root[data-am-design="v2"][data-am-side="wide"] .Root__nav-bar {
+  grid-row-start: top-banner;
+  padding-top: calc(48px + var(--panel-gap));
+}
+
+:root[data-am-design="v2"][data-am-side="wide"] .Root__globalNav {
+  z-index: var(--above-everything-grid-area-z-index, 5);
+}
+
+/* The spacer only makes room for a Mac's own window buttons. */
+:root[data-am-design="v2"][data-am-side="wide"][data-am-lights] .main-globalNav-historyButtonsSpacer {
+  display: none;
+}
+
+:root[data-am-design="v2"][data-am-side="wide"] .main-globalNav-historyButtonsWrapper {
+  gap: 10px;
+}
+
+/* Never under the profile button, however many extensions add a button. */
+:root[data-am-design="v2"][data-am-side="wide"] .main-globalNav-historyButtonsContainer {
+  max-width: calc(var(--am-side-x) + var(--am-side-w) - 64px);
+  overflow: hidden;
+}
+
+:root[data-am-design="v2"][data-am-side="wide"] .Root__globalNav [data-testid="user-widget-link"] {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--am-side-x) + var(--am-side-w) - 8px);
+  translate: -100% -50%;
+}
+
+:root[data-am-design="v2"][data-am-side="wide"] .main-globalNav-searchSection {
+  left: calc(var(--am-side-x) + var(--am-side-w));
+}
+
+/* --------------------------------------------------------------------------
+   18. "What's New" (theme.js shows it once after an update): a small card in
+       the corner, not a dialog; the app stays usable around it.
+   -------------------------------------------------------------------------- */
+.am-news {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 9999;
+  box-sizing: border-box;
+  width: 330px;
+  max-width: calc(100vw - 40px);
+  padding: 16px 18px 14px;
+  border-radius: var(--am-radius-lg);
+  background-color: var(--spice-main-elevated);
+  box-shadow: var(--am-shadow-pop);
+  color: var(--spice-text);
+  font-family: var(--am-font);
+}
+
+:root:not([data-am-blur="false"]) .am-news {
+  background-color: rgba(var(--am-glass-rgb), calc(0.62 + var(--am-glass-boost)));
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
+}
+
+.am-news-label {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--am-accent);
+}
+
+.am-news-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.am-news-list {
+  margin: 0 0 14px;
+  padding: 0 0 0 18px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--spice-subtext);
+}
+
+.am-news-list li + li {
+  margin-top: 5px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-am-animations="false"]) .am-news {
+    transform-origin: right bottom;
+    animation: am-pop-in 0.32s var(--am-ease);
   }
 }
