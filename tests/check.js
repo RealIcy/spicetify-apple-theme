@@ -65,11 +65,11 @@ ok(!/rgba?\(\s*\d/.test(flat), "no hardcoded rgba()/rgb() literals");
 const blurred = rules.filter((r) => /(^|[;\s])backdrop-filter\s*:\s*var/.test(r.decl)).map((r) => r.sel);
 // (Quoted strings are blanked in flat, so data-am-quality="epic" reads as "".)
 const epicOnly = (s) => s.startsWith(':root[data-am-quality=""]');
-const banner = (s) => s === ':root:not([data-am-blur=""]) .notistack-Snackbar [data-encore-id=""]';
-ok(blurred.every((s) => s === ".Root__now-playing-bar" || s === ".Root__nav-bar" || epicOnly(s) || banner(s)), "backdrop-filter only on bar + sidebar, notification banners, plus Epic-only surfaces");
+const banner = (s) => s === ':root:not([data-am-blur=""]) .notistack-Snackbar [data-encore-id=""]' || s === ':root:not([data-am-blur=""]) .am-news';
+ok(blurred.every((s) => s === ".Root__now-playing-bar" || s === ".Root__nav-bar" || epicOnly(s) || banner(s)), "backdrop-filter only on bar + sidebar, notification banners and the What's New card, plus Epic-only surfaces");
 ok(blurred.filter(epicOnly).length >= 3 && !blurred.some((s) => /Root__(main-view|top-container)/.test(s)), "Epic frosted glass never touches the root containers");
 const transitions = flat.match(/transition\s*:[^;}]+/g) || [];
-ok(transitions.every((t) => t.replace(/transition\s*:/, "").split(",").every((p) => /^\s*(transform|opacity)\b/.test(p))), "transitions only transform/opacity");
+ok(transitions.every((t) => t.replace(/transition\s*:/, "").split(",").every((p) => /^\s*(transform|opacity|translate|scale)\b/.test(p))), "transitions only transform, opacity, translate and scale");
 const keyframes = [...flat.matchAll(/@keyframes[^{]+\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]);
 ok(keyframes.length === 9 && keyframes.every((k) => [...k.matchAll(/\{([^{}]*)\}/g)].every((f) => f[1].split(";").every((d) => !d.trim() || /^\s*(transform|opacity|scale|translate)\s*:/.test(d)))), "keyframes animate only transform, opacity, scale and translate");
 const meshRule = rules.find((r) => r.sel === "#am-mesh-bg");
@@ -123,7 +123,10 @@ const canvasCtx = {
   getImageData: () => ({ data: coverPixels }),
 };
 
-function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked, scriptSrc, fetch: fetchStub, path, nativeLyrics, windows }) {
+function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked, scriptSrc, fetch: fetchStub, path, nativeLyrics, windows, volume }) {
+  const volumes = []; // levels asked of Spotify
+  const volumeBar = makeEl("div"); // Spotify's volume control, when the test has one
+  volumeBar.querySelector = (sel) => volumeBar.children.find((c) => "." + c.className === sel) || null;
   const store = new Map(stored === undefined ? [] : [["am_theme_settings", stored]]);
   if (counted) store.set("am_install_counted", "1");
   if (asked) store.set("am_install_asked", "1");
@@ -154,6 +157,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
   const ctx = {
     console: { info: (m) => logs.push(m), log: (m) => logs.push(m), error: (m) => logs.push("ERROR " + m), warn: (m) => logs.push("WARN " + m) },
     // The lyrics timer is held too: tests run it with seekTo().
+    requestAnimationFrame: (fn) => void fn(), // the next frame is now
     setTimeout: (fn, ms) => (fn.name === "lyricsTick" ? ((lyricsTimer = fn), 1) : ms >= 3000 ? later.push(fn) : setTimeout(fn, ms >= 1000 ? 0 : ms)), // the 1.5 s wait for Spotify's lyrics is skipped
     clearTimeout: () => (lyricsTimer = null),
     fetch: (url, opts) => (pings.push({ url, opts }), fetchStub ? fetchStub(url) : Promise.resolve({ ok: true })),
@@ -174,7 +178,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
       body,
       hidden: false,
       currentScript: scriptSrc ? { src: scriptSrc } : null,
-      querySelector: (sel) => (sel === ".Root__globalNav" ? nav : path === "/lyrics" ? lyricsHost : null),
+      querySelector: (sel) => (sel === ".Root__globalNav" ? nav : volume && sel === ".main-nowPlayingBar-volumeBar" ? volumeBar : path === "/lyrics" ? lyricsHost : null),
       startViewTransition: (cb) => (fades.push(pushed.length), { finished: Promise.resolve(cb()) }), // records what had navigated before the picture
       getElementById: (id) => [...body.children, ...nav.children].find((c) => c.id === id && !c.removed) || null,
       createElement: makeEl,
@@ -192,7 +196,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
         data: { item: { uri: "spotify:track:abc123", metadata: { image_small_url: "spotify:image:abc", title: "Song", artist_name: "Artist", album_title: "Album", duration: "200000" } } },
       },
       // Spicetify.Player.origin is left unset, as on Spotify versions where its helpers break.
-      Platform: { Registry: { _map: new Map([[transportKey, transport]]), resolve: (k) => (k === transportKey ? transport : null) }, History: { location: { pathname: path || "/" }, listen() {}, push: (to) => void pushed.push(to) }, PlayerAPI: { _state: playerState, seekTo: (ms) => (playerState.positionAsOfTimestamp = ms) } },
+      Platform: { Registry: { _map: new Map([[transportKey, transport]]), resolve: (k) => (k === transportKey ? transport : null) }, PlaybackAPI: { getVolume: async () => 0.5, setVolume: (v) => void volumes.push(v) }, History: { location: { pathname: path || "/" }, listen() {}, push: (to) => void pushed.push(to) }, PlayerAPI: { _state: playerState, seekTo: (ms) => (playerState.positionAsOfTimestamp = ms) } },
       Menu: {
         Item: class {
           constructor(name, enabled, onClick) {
@@ -212,7 +216,7 @@ function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked,
   // Tests run against the placeholder counter address unless they pass their own.
   const src = read("theme.js").replace(/const INSTALL_URL = "[^"]*";/, `const INSTALL_URL = "${installUrl || "https://applemusic-installs.YOUR-SUBDOMAIN.workers.dev/install"}";`);
   vm.runInNewContext(src, ctx);
-  return { pushed, fades, nav, calls, notes, playerState, lyricsHost, events, reloads: () => reloads, seekTo: (ms) => ((playerState.positionAsOfTimestamp = ms), lyricsTimer?.()), position: () => playerState.positionAsOfTimestamp, ticking: () => !!lyricsTimer, html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
+  return { volumes, volumeBar, pushed, fades, nav, calls, notes, playerState, lyricsHost, events, reloads: () => reloads, seekTo: (ms) => ((playerState.positionAsOfTimestamp = ms), lyricsTimer?.()), position: () => playerState.positionAsOfTimestamp, ticking: () => !!lyricsTimer, html, body, store, ctx, logs, pings, keyListeners, runLater: () => later.splice(0).forEach((fn) => fn()), songchange: () => events.songchange(), pause: () => ((playing = false), events.onplaypause()), menu: () => menuItem, modal: () => modal };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -227,7 +231,28 @@ const rgbToL = (rgb) => {
   // Defaults, dark scheme, vibrant cover.
   setCover(orangeCover);
   let t = loadTheme({ mainRgb: "28,28,30" });
-  ok(t.html.dataset.amBar === "top" && t.html.dataset.amMesh === "true" && t.html.dataset.amBlur === "true", "default settings applied to <html>");
+  ok(t.html.dataset.amDesign === "v2" && t.html.dataset.amBar === "bottom" && t.html.dataset.amMesh === "true" && t.html.dataset.amBlur === "true", "default settings applied to <html>: Liquid Glass, whose player sits at the bottom");
+  ok(loadTheme({ stored: JSON.stringify({ design: "v1" }), mainRgb: "28,28,30" }).html.dataset.amBar === "top", "the classic design keeps its own bar position");
+
+  // What's New: once, for people who already had the theme.
+  {
+    const news = (tt) => tt.body.children.find((c) => c.id === "am-news" && !c.removed);
+    let n = loadTheme({ mainRgb: "28,28,30" });
+    n.runLater();
+    ok(!news(n) && n.store.get("am_news_seen") === "2.0", "a first install gets no What's New card, and the version is remembered");
+    n = loadTheme({ stored: JSON.stringify({}), mainRgb: "28,28,30", asked: true });
+    n.runLater();
+    const card = news(n);
+    ok(card && !n.store.has("am_news_seen"), "someone who had the theme sees the card until they answer it");
+    const [swap] = card.children[card.children.length - 1].children;
+    ok(swap.textContent === "Use Classic", "the card offers the other design");
+    swap.click();
+    ok(n.html.dataset.amDesign === "v1" && n.html.dataset.amBar === "top" && !news(n) && n.store.get("am_news_seen") === "2.0", "Use Classic switches to v1, closes the card and is remembered");
+    n = loadTheme({ stored: JSON.stringify({ design: "v1" }), mainRgb: "28,28,30", asked: true });
+    n.store.set("am_news_seen", "2.0");
+    n.runLater();
+    ok(!news(n), "the card is not shown twice");
+  }
   await tick();
   await tick();
   const mesh = t.body.children[0];
@@ -480,6 +505,23 @@ const rgbToL = (rgb) => {
 
     t = loadTheme({ mainRgb: "28,28,30" });
     await settle();
+    // Liquid Glass's volume slider: the pointer's height is the level.
+    {
+      const v = loadTheme({ mainRgb: "28,28,30", volume: true });
+      await settle();
+      const pop = v.volumeBar.children.find((c) => c.className === "am-volume");
+      const track = pop?.children[0];
+      const fill = track?.children[0];
+      ok(pop && pop.getAttribute("aria-hidden") === "true" && fill.style.transform === "scaleY(0.5)", "the volume slider is added to Spotify's volume control and shows the current level");
+      track.getBoundingClientRect = () => ({ top: 100, height: 200 });
+      pop.listeners.pointerdown({ clientY: 150, pointerId: 1 });
+      ok(fill.style.transform === "scaleY(0.75)" && v.volumes.join() === "0.75" && pop.dataset.drag === "true", "pressing a quarter of the way down sets 75%");
+      pop.listeners.pointermove({ clientY: 500 });
+      pop.listeners.pointerup({});
+      ok(fill.style.transform === "scaleY(0)" && v.volumes.join() === "0.75,0" && !("drag" in pop.dataset), "dragging below the pill stops at silent, and letting go ends the drag");
+      pop.listeners.pointermove({ clientY: 120 });
+      ok(v.volumes.length === 2, "moving over it without pressing changes nothing");
+    }
     const history = t.ctx.Spicetify.Platform.History;
     history.push("/playlist/x");
     ok(t.fades.join() === "0" && t.pushed.join() === "/playlist/x" && t.html.dataset.amPageFade === "true", "going to another page navigates once, inside a cross-fade");
@@ -513,11 +555,11 @@ const rgbToL = (rgb) => {
 
   // Saved settings are sanitized and applied before anything renders.
   setCover(orangeCover);
-  t = loadTheme({ stored: JSON.stringify({ bar: "bottom", mesh: false, blur: false, dynamicColors: "yes" }), mainRgb: "28,28,30" });
+  t = loadTheme({ stored: JSON.stringify({ design: "v1", bar: "bottom", mesh: false, blur: false, dynamicColors: "yes" }), mainRgb: "28,28,30" });
   ok(t.html.dataset.amBar === "bottom" && t.html.dataset.amMesh === "false" && t.html.dataset.amBlur === "false", "saved settings applied");
   ok(t.html.dataset.amDynamicColors === "true", "non-boolean setting falls back to default");
   t = loadTheme({ stored: "{not json", mainRgb: "28,28,30" });
-  ok(t.html.dataset.amBar === "top", "corrupt storage falls back to defaults");
+  ok(t.html.dataset.amDesign === "v2" && t.html.dataset.amMesh === "true", "corrupt storage falls back to defaults");
 
   // Numbers are clamped and rounded, unknown values fall back.
   t = loadTheme({ stored: JSON.stringify({ glass: 500, radius: 7.6, auraSpeed: "fast", accent: "#123456", auraStyle: "web", font: "comic" }), mainRgb: "28,28,30" });
@@ -543,12 +585,15 @@ const rgbToL = (rgb) => {
   const walk = (n) => (n.dataset?.key ? (rows[n.dataset.key] = n) : n.children.forEach(walk));
   walk(content);
   const saved = () => JSON.parse(t.store.get("am_theme_settings"));
-  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 36, `modal shows all 36 settings (got ${Object.keys(rows).length})`);
+  ok(t.modal().title === "AppleMusic Settings" && Object.keys(rows).length === 37, `modal shows all 37 settings (got ${Object.keys(rows).length})`);
   const control = (key) => rows[key].children[1];
   const meshSwitch = control("mesh");
   meshSwitch.click();
   ok(t.html.dataset.amMesh === "false" && meshSwitch.getAttribute("aria-checked") === "false", "mesh switch applies live");
   ok(saved().mesh === false, "mesh switch persisted");
+  const [classicBtn] = control("design").children;
+  classicBtn.click();
+  ok(t.html.dataset.amDesign === "v1" && t.html.dataset.amBar === "top" && saved().design === "v1", "the Design setting switches to Classic live, and its bar goes back on top");
   const [, bottomBtn] = control("bar").children;
   bottomBtn.click();
   ok(t.html.dataset.amBar === "bottom" && bottomBtn.getAttribute("aria-checked") === "true", "bar position applies live");
@@ -570,8 +615,8 @@ const rgbToL = (rgb) => {
   ok(t.html.dataset.amAuraStyle === "blobs", "aura style applies live");
   const reset = content.children[content.children.length - 1];
   reset.click();
-  ok(t.html.dataset.amMesh === "true" && t.html.dataset.amBar === "top" && !t.html.style.props.has("--am-custom-accent-rgb") && saved().glass === 20, "reset restores defaults");
-  ok(content.children.length === 13, "reset redraws the panel");
+  ok(t.html.dataset.amMesh === "true" && t.html.dataset.amDesign === "v2" && saved().bar === "top" && !t.html.style.props.has("--am-custom-accent-rgb") && saved().glass === 20, "reset restores defaults");
+  ok(content.children.length === 15, "reset redraws the panel");
 
   console.log(`All ${passed} checks passed.`);
 })().catch((e) => {

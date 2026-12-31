@@ -99,6 +99,7 @@
   // as a 0-1 fraction when pct is set). Everything else that is not a number
   // becomes a data-am-* attribute.
   const SCHEMA = {
+    design: { def: "v2", options: ["v1", "v2"] }, // v1: classic. v2: Liquid Glass
     bar: { def: "top", options: ["top", "bottom"] },
     barTint: { def: 30, min: 0, max: 95, css: "--am-bar-alpha", pct: true },
     lcdWidth: { def: 560, min: 400, max: 800, css: "--am-lcd-w", unit: "px" },
@@ -182,6 +183,9 @@
       if (spec.css) html.style.setProperty(spec.css, spec.pct ? String(v / 100) : v + spec.unit);
       else if (typeof v !== "number" && key !== "accent") html.dataset["am" + key[0].toUpperCase() + key.slice(1)] = String(v);
     }
+    // Liquid Glass has one place for the player, a capsule over the bottom of
+    // the page: the classic design's top-bar rules must not apply to it.
+    if (settings.design === "v2") html.dataset.amBar = "bottom";
     if (settings.accent) html.style.setProperty("--am-custom-accent-rgb", hexToRgb(settings.accent));
     else html.style.removeProperty("--am-custom-accent-rgb");
     // The CSS blobs follow the speed too: longer loops, or paused at 0%.
@@ -307,6 +311,8 @@
       checkForUpdate();
       watchUpNext();
       easeCover();
+      watchSidebar();
+      mountVolume();
       mountTrafficLights(); // Spotify may have redrawn its top bar
     });
     fadePages();
@@ -327,10 +333,13 @@
     });
     watchUpNext();
     fitWindowButtons();
+    watchSidebar();
+    mountVolume();
     mountTrafficLights();
     setTimeout(fitWindowButtons, 4000); // once Spotify has laid its panels out
     waitForTrack();
     setTimeout(startInstallCount, 3000); // once the app is on screen
+    setTimeout(showNews, 4000);
     setTimeout(checkForUpdate, 5000); // notes the version this launch loaded
   }
 
@@ -344,6 +353,56 @@
       card.setAttribute("open", ""); // no showModal: still shown, fixed in place by user.css
     }
     focus.focus?.({ preventScroll: true });
+  }
+
+  /* -------------------------------------------------------------- what's new */
+
+  // Shown once after an update that is worth a word: a small card in the
+  // corner, not a dialog. Bump NEWS to show the card again for a later update.
+  // Someone installing the theme for the first time has nothing to compare
+  // with, so they get no card: the version is just remembered.
+  const NEWS = "2.0";
+  const NEWS_KEY = "am_news_seen";
+  const NEWS_LINES = [
+    "Liquid Glass (v2): floating glass panels and a capsule player at the bottom of the page.",
+    "Classic (v1) is still here. Switch between the two any time in AppleMusic Settings.",
+    "Updated for the latest Spotify and Spicetify, with glass tiles on Home.",
+  ];
+
+  function showNews() {
+    try {
+      if (localStorage.getItem(NEWS_KEY) === NEWS || document.getElementById("am-news")) return;
+      const seen = () => localStorage.setItem(NEWS_KEY, NEWS);
+      if (!localStorage.getItem(STORAGE_KEY) && !localStorage.getItem(ASKED_KEY)) return seen();
+      const card = el("div", "am-news");
+      card.id = "am-news";
+      card.setAttribute("role", "status");
+      const list = el("ul", "am-news-list");
+      for (const line of NEWS_LINES) list.appendChild(el("li", "", line));
+      const other = settings.design === "v2" ? "v1" : "v2";
+      const swap = el("button", "am-consent-deny", other === "v1" ? "Use Classic" : "Use Liquid Glass");
+      const ok = el("button", "am-consent-allow", "Got It");
+      swap.type = ok.type = "button";
+      const buttons = el("div", "am-consent-buttons");
+      buttons.append(swap, ok);
+      card.append(el("p", "am-news-label", "What\u2019s New"), el("h2", "am-news-title", "A new look: Liquid Glass"), list, buttons);
+      const close = () => {
+        card.remove();
+        try {
+          seen();
+        } catch {
+          // storage blocked: the card comes back next launch
+        }
+      };
+      swap.addEventListener("click", () => {
+        set("design", other);
+        close();
+      });
+      ok.addEventListener("click", close);
+      document.body.appendChild(card);
+    } catch {
+      // storage blocked: no card
+    }
   }
 
   /* ----------------------------------------------------------------- updates */
@@ -577,6 +636,131 @@
       }
     } catch {
       // pages simply swap
+    }
+  }
+
+  // Liquid Glass moves the profile button to the top of Your Library, which
+  // CSS can't place by itself: the top bar and the library are siblings. So
+  // the library's left edge and width are written to <html> whenever it is
+  // resized, with whether it is wide enough to hold the buttons (they grow as
+  // Spotify is zoomed out; collapsed, it never is).
+  let sideSeen = null;
+  let sideTries = 0;
+  function watchSidebar() {
+    try {
+      if (typeof ResizeObserver !== "function") return;
+      const bar = document.querySelector(".Root__nav-bar");
+      if (!bar) {
+        if (++sideTries < 40) setTimeout(watchSidebar, 500); // Spotify is still drawing its panels
+        return;
+      }
+      if (bar === sideSeen) return;
+      sideSeen = bar;
+      const fit = () => {
+        const box = bar.getBoundingClientRect();
+        html.style.setProperty("--am-side-x", box.left + "px");
+        html.style.setProperty("--am-side-w", box.width + "px");
+        const zoomOut = innerWidth / (outerWidth || innerWidth); // the buttons are this much bigger in CSS px
+        html.dataset.amSide = box.width >= 170 * zoomOut + 24 ? "wide" : "narrow";
+      };
+      new ResizeObserver(fit).observe(bar);
+      fit();
+    } catch {
+      // no measurement: the top bar stays as Spotify lays it out
+    }
+  }
+
+  // Liquid Glass's volume slider: a pill that rises above the speaker button
+  // (user.css shows it while the pointer or the keyboard is on the volume
+  // control). It is the theme's own element: Spotify's bar only works
+  // sideways, and the hidden input it keeps for the keyboard moves in tenths
+  // and is redrawn by Spotify mid-drag. Here the level follows the pointer
+  // exactly and the fill glides to it; Spotify hears of it at most once a
+  // frame. Spotify's own input is left alone, for keys and screen readers.
+  let volumeTries = 0;
+  let volumeShow = null; // shows a level on the slider that is mounted now
+  let volumeHeard = false;
+  function mountVolume() {
+    try {
+      const bar = document.querySelector(".main-nowPlayingBar-volumeBar");
+      const api = Spicetify.Platform?.PlaybackAPI;
+      if (!bar || typeof api?.setVolume !== "function") {
+        if (++volumeTries < 40) setTimeout(mountVolume, 500); // the player bar is not drawn yet
+        return;
+      }
+      if (bar.querySelector(".am-volume")) return;
+      const pop = el("div", "am-volume");
+      pop.setAttribute("aria-hidden", "true");
+      const track = el("div", "am-volume-track");
+      const fill = el("div", "am-volume-fill");
+      track.appendChild(fill);
+      pop.appendChild(track);
+      let dragging = false;
+      let level = 0;
+      let sent = -1;
+      let queued = false;
+      const show = (v) => {
+        level = clamp(v, 0, 1);
+        fill.style.transform = `scaleY(${level})`;
+      };
+      const read = () => {
+        Promise.resolve(api.getVolume?.())
+          .then((v) => {
+            if (!dragging && v >= 0) show(v);
+          })
+          .catch(() => {
+            // the slider keeps the last level it knew
+          });
+      };
+      const send = () => {
+        queued = false;
+        if (level === sent) return;
+        sent = level;
+        api.setVolume(level);
+      };
+      const follow = (e) => {
+        const box = track.getBoundingClientRect();
+        show(1 - (e.clientY - box.top) / (box.height || 1));
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(send);
+      };
+      const stop = () => {
+        if (!dragging) return;
+        dragging = false;
+        delete pop.dataset.drag;
+        send(); // the level it was let go at, whatever the last frame sent
+      };
+      pop.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        pop.dataset.drag = "true";
+        try {
+          pop.setPointerCapture(e.pointerId); // keeps following outside the pill
+        } catch {
+          // no capture: it follows while the pointer stays on the pill
+        }
+        e.preventDefault?.();
+        follow(e);
+      });
+      pop.addEventListener("pointermove", (e) => {
+        if (dragging) follow(e);
+      });
+      pop.addEventListener("pointerup", stop);
+      pop.addEventListener("pointercancel", stop);
+      bar.addEventListener("pointerenter", read);
+      bar.addEventListener("focusin", read);
+      volumeShow = (v) => {
+        if (!dragging && v >= 0) show(v);
+      };
+      if (!volumeHeard) {
+        volumeHeard = true;
+        // Volume keys, the mute button, another device: Spotify says so.
+        api.getEvents?.()?.addListener?.("volume", (e) => volumeShow?.(e?.data?.volume));
+      }
+      bar.appendChild(pop);
+      read();
+    } catch {
+      // no slider: the speaker button still mutes
     }
   }
 
@@ -2081,11 +2265,14 @@
   // labels of a segmented control, or the unit shown next to a slider.
   // The control type follows from SCHEMA.
   const PANEL = [
+    ["Design", [
+      ["design", "Design", "Liquid Glass (v2): floating glass panels and a capsule player at the bottom. Classic (v1): the original Apple Music layout.", ["Classic", "Liquid Glass"]],
+    ]],
     ["Player bar", [
-      ["bar", "Position", "Apple Music keeps playback at the top.", ["Top", "Bottom"]],
+      ["bar", "Position", "Classic only. Apple Music keeps playback at the top.", ["Top", "Bottom"]],
       ["barTint", "Bar tint", "How solid the player bar is. Lower shows more of the background.", "%"],
-      ["lcdWidth", "Display width", "Width of the now-playing display.", "px"],
-      ["alwaysShowTime", "Always show times", "Elapsed and total time without hovering."],
+      ["lcdWidth", "Display width", "Classic only. Width of the now-playing display.", "px"],
+      ["alwaysShowTime", "Always show times", "Classic only. Elapsed and total time without hovering.", undefined],
       ["upNext", "Up Next notification", "Shows the next song shortly before the current one ends."],
       ["trafficLights", "Traffic-light buttons", "Windows: green, yellow and red circles for zoom, minimize and close, like a Mac window, in place of Windows' own buttons."],
       ["winButtons", "Blend window buttons", "Windows, dark appearance, with traffic lights off: removes the dark strip behind Windows' own buttons."],
@@ -2168,6 +2355,7 @@
     if (key === "findLyrics") syncLyrics();
     if (key === "upNext") watchUpNext();
     if (key === "trafficLights") syncNativeButtons();
+    if (key === "design") setTimeout(fitWindowButtons, 300); // the panels moved: banners follow the page's new top
   }
 
   function control(key, label, extra) {
