@@ -65,8 +65,8 @@ ok(!/rgba?\(\s*\d/.test(flat), "no hardcoded rgba()/rgb() literals");
 const blurred = rules.filter((r) => /(^|[;\s])backdrop-filter\s*:\s*var/.test(r.decl)).map((r) => r.sel);
 // (Quoted strings are blanked in flat, so data-am-quality="epic" reads as "".)
 const epicOnly = (s) => s.startsWith(':root[data-am-quality=""]');
-const banner = (s) => s === ':root:not([data-am-blur=""]) .notistack-Snackbar [data-encore-id=""]' || s === ':root:not([data-am-blur=""]) .am-news';
-ok(blurred.every((s) => s === ".Root__now-playing-bar" || s === ".Root__nav-bar" || epicOnly(s) || banner(s)), "backdrop-filter only on bar + sidebar, notification banners and the What's New card, plus Epic-only surfaces");
+const banner = (s) => s === ':root:not([data-am-blur=""]) .notistack-Snackbar [data-encore-id=""]' || s === ':root:not([data-am-blur=""]) .am-news' || s === ':root:not([data-am-blur=""]) .spicetify-popup:has(.am-settings)';
+ok(blurred.every((s) => s === ".Root__now-playing-bar" || s === ".Root__nav-bar" || epicOnly(s) || banner(s)), "backdrop-filter only on bar + sidebar, notification banners, the What's New card and the settings sheet, plus Epic-only surfaces");
 ok(blurred.filter(epicOnly).length >= 3 && !blurred.some((s) => /Root__(main-view|top-container)/.test(s)), "Epic frosted glass never touches the root containers");
 const transitions = flat.match(/transition\s*:[^;}]+/g) || [];
 ok(transitions.every((t) => t.replace(/transition\s*:/, "").split(",").every((p) => /^\s*(transform|opacity|translate|scale)\b/.test(p))), "transitions only transform, opacity, translate and scale");
@@ -122,6 +122,9 @@ const canvasCtx = {
   drawImage() {},
   getImageData: () => ({ data: coverPixels }),
 };
+
+// The first element with this class, anywhere under n.
+const byClass = (n, name) => (n.className === name ? n : n.children.map((c) => byClass(c, name)).find(Boolean));
 
 function loadTheme({ stored, mainRgb, noPlayerState, installUrl, counted, asked, scriptSrc, fetch: fetchStub, path, nativeLyrics, windows, volume }) {
   const volumes = []; // levels asked of Spotify
@@ -340,7 +343,7 @@ const rgbToL = (rgb) => {
   t = loadTheme({ stored: JSON.stringify({ countInstall: false, glass: 60 }), mainRgb: "28,28,30", installUrl: URL_, asked: true });
   await tick();
   t.menu().onClick();
-  const resetBtn = t.modal().content.children[t.modal().content.children.length - 1];
+  const resetBtn = byClass(t.modal().content, "am-settings-reset");
   resetBtn.click();
   await tick();
   const after = JSON.parse(t.store.get("am_theme_settings"));
@@ -613,10 +616,17 @@ const rgbToL = (rgb) => {
   ok(t.html.style.props.get("--am-custom-accent-rgb") === "255, 55, 95" && pink.getAttribute("aria-checked") === "true", "accent swatch applies");
   control("auraStyle").children[3].click();
   ok(t.html.dataset.amAuraStyle === "blobs", "aura style applies live");
-  const reset = content.children[content.children.length - 1];
+  // Tabs: one per section, the first open; clicking another shows its rows and hides the rest.
+  const tabs = byClass(content, "am-settings-tabs").children;
+  const groups = byClass(content, "am-settings-body").children;
+  const open = () => groups.map((g) => !g.hidden).join("");
+  ok(tabs.length === 7 && groups.length === 7 && open() === "truefalsefalsefalsefalsefalsefalse" && tabs[0].getAttribute("aria-selected") === "true", "settings open on the first of 7 tabs");
+  tabs[2].click();
+  ok(open() === "falsefalsetruefalsefalsefalsefalse" && tabs[2].getAttribute("aria-selected") === "true" && tabs[0].getAttribute("aria-selected") === "false" && byClass(content, "am-settings-pane-title").textContent === "Background" && tabs[2].dataset.tab === "background", "clicking a tab shows its rows and title");
+  const reset = byClass(content, "am-settings-reset");
   reset.click();
   ok(t.html.dataset.amMesh === "true" && t.html.dataset.amDesign === "v2" && saved().bar === "top" && !t.html.style.props.has("--am-custom-accent-rgb") && saved().glass === 20, "reset restores defaults");
-  ok(content.children.length === 15, "reset redraws the panel");
+  ok(content.children.length === 2 && !byClass(content, "am-settings-body").children[2].hidden, "reset redraws the panel on the same tab");
 
   console.log(`All ${passed} checks passed.`);
 })().catch((e) => {

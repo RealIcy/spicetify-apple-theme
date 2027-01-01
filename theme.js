@@ -2325,13 +2325,61 @@
     Spicetify.PopupModal.display({ title: "AppleMusic Settings", content: root });
   }
 
+  let settingsTab = 0; // the tab last open, kept until Spotify restarts
+
+  // A sidebar of tabs (one per PANEL heading) beside the open tab's rows.
+  // Every tab's rows are built once; the closed ones are just hidden.
   function panel(root) {
-    const nodes = [];
-    for (const [heading, rows] of PANEL) {
+    const tabs = el("div", "am-settings-tabs");
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-orientation", "vertical");
+    const title = el("div", "am-settings-pane-title");
+    const body = el("div", "am-settings-body");
+    const pages = PANEL.map(([heading, rows], i) => {
+      const tab = el("button", "am-settings-tab", heading);
+      tab.type = "button";
+      tab.dataset.tab = heading.toLowerCase().replace(/\W+/g, "-"); // picks the icon in user.css
+      tab.setAttribute("role", "tab");
+      tab.addEventListener("click", () => show(i));
       const group = el("div", "am-settings-group");
+      group.setAttribute("role", "tabpanel");
+      group.setAttribute("aria-label", heading);
       for (const [key, label, hint, extra] of rows) group.append(row(key, label, hint, control(key, label, extra)));
-      nodes.push(el("div", "am-settings-heading", heading), group);
+      tabs.append(tab);
+      body.append(group);
+      return [tab, group];
+    });
+    function show(at) {
+      settingsTab = at;
+      title.textContent = PANEL[at][0];
+      pages.forEach(([tab, group], i) => {
+        tab.setAttribute("aria-selected", String(i === at));
+        tab.tabIndex = i === at ? 0 : -1;
+        group.hidden = i !== at;
+      });
+      body.scrollTop = 0;
     }
+    tabs.addEventListener("keydown", (e) => {
+      const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      show((settingsTab + step + pages.length) % pages.length);
+      pages[settingsTab][0].focus();
+    });
+    show(settingsTab);
+
+    const close = el("button", "am-settings-close");
+    close.type = "button";
+    close.setAttribute("aria-label", "Close settings");
+    close.addEventListener("click", () => Spicetify.PopupModal.hide());
+    const head = el("div", "am-settings-pane-head");
+    head.append(title, close);
+    const pane = el("div", "am-settings-pane");
+    pane.append(head, body);
+
+    const brand = el("div", "am-settings-brand");
+    brand.append(el("div", "am-settings-brand-line", "AppleMusic"), el("div", "am-settings-title", "Settings"));
+    const side = el("div", "am-settings-side");
     const reset = el("button", "am-settings-reset", "Reset to defaults");
     reset.type = "button";
     reset.addEventListener("click", () => {
@@ -2343,8 +2391,8 @@
       syncNativeButtons();
       root.replaceChildren(...panel(root)); // redraw the controls at their defaults
     });
-    nodes.push(reset);
-    return nodes;
+    side.append(brand, tabs, reset);
+    return [side, pane];
   }
 
   function set(key, value) {
