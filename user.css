@@ -1100,37 +1100,189 @@ body,
   background-color: var(--spice-main-elevated) !important;
 }
 
-.spicetify-popup:has(.am-settings) .spicetify-popup-header {
-  padding-bottom: 8px;
+/* With Frosted glass on, the sheet is glass like the theme's panels: the
+   background shows through it, under a lighter veil than Spotify's. */
+:root:not([data-am-blur="false"]) .spicetify-popup:has(.am-settings) {
+  background-color: rgba(var(--am-glass-rgb), calc(0.58 + var(--am-glass-boost))) !important;
+  -webkit-backdrop-filter: var(--am-blur);
+  backdrop-filter: var(--am-blur);
 }
 
-/* macOS System Settings layout: bold section titles over rounded groups. */
+.GenericModal__overlay:has(.am-settings) {
+  background-color: rgba(var(--spice-rgb-shadow), 0.32);
+}
+
+/* The panel brings its own title and close button, and fills the whole sheet. */
+.spicetify-popup:has(.am-settings) .spicetify-popup-header {
+  display: none;
+}
+
+.spicetify-popup:has(.am-settings) .spicetify-popup-container {
+  width: auto;
+  max-width: none;
+  /* One layer of glass only: Epic would frost this inner box a second time. */
+  background-color: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.spicetify-popup:has(.am-settings) .spicetify-popup-content {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* macOS System Settings layout: a sidebar of tabs beside the open tab's
+   rows. Only the rows scroll. */
 .am-settings {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  width: min(960px, 92vw);
+  height: min(700px, 84vh);
+}
+
+.am-settings-side {
   display: flex;
   flex-direction: column;
-  width: min(560px, 82vw);
-  max-height: min(70vh, 760px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 6px 12px 2px;
+  min-height: 0;
+  padding: 22px 12px 16px;
+  background-color: var(--am-lcd-bg);
+  box-shadow: inset -1px 0 0 var(--am-hairline);
 }
 
-.am-settings-heading {
-  margin: 18px 4px 6px;
+.am-settings-brand {
+  padding: 0 10px 16px;
+}
+
+.am-settings-brand-line {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--am-accent);
+}
+
+.am-settings-title {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--spice-text);
+}
+
+.am-settings-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.am-settings-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--am-radius-sm);
+  background: transparent;
+  color: var(--spice-text);
+  font: inherit;
   font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-settings-tab:hover {
+  background-color: var(--am-fill-row);
+}
+
+.am-settings-tab[aria-selected="true"] {
+  background-color: var(--am-fill-glyph-hover);
+  font-weight: 600;
+}
+
+/* Icons are drawn as masks, so they take the accent color. */
+.am-settings-tab::before,
+.am-settings-close::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background-color: var(--am-accent);
+  -webkit-mask: var(--am-icon) center / contain no-repeat;
+  mask: var(--am-icon) center / contain no-repeat;
+}
+
+.am-settings-tab[data-tab="design"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'><path d='M8 2 14 5 8 8 2 5z'/><path d='M2 8l6 3 6-3M2 11l6 3 6-3' stroke-linecap='round'/></svg>"); }
+.am-settings-tab[data-tab="player-bar"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'><rect x='1.5' y='3.5' width='13' height='9' rx='4.5'/><path d='M6.8 6v4l3.2-2z' fill='black' stroke-width='1'/></svg>"); }
+.am-settings-tab[data-tab="background"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='2.5' width='12' height='11' rx='2.5'/><circle cx='6' cy='6.5' r='1.1'/><path d='M2.5 12l3.5-3 2.5 2 2-1.8 3 2.8'/></svg>"); }
+.am-settings-tab[data-tab="glass"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><path d='M8 1.8c2.6 3 4.2 5.2 4.2 7.6a4.2 4.2 0 0 1-8.4 0C3.8 7 5.4 4.8 8 1.8z'/><path d='M6.2 9.8a1.9 1.9 0 0 0 1.5 1.7'/></svg>"); }
+.am-settings-tab[data-tab="color-text"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4'><circle cx='8' cy='8' r='6'/><path d='M8 2a6 6 0 0 0 0 12z' fill='black'/></svg>"); }
+.am-settings-tab[data-tab="lyrics"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'><path d='M2.5 4h11M2.5 8h7.5M2.5 12h9.5'/></svg>"); }
+.am-settings-tab[data-tab="privacy"] { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='7' width='10' height='7' rx='2'/><path d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/></svg>"); }
+.am-settings-close { --am-icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><path d='M4 4l8 8M12 4l-8 8'/></svg>"); }
+
+.am-settings-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.am-settings-pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 20px 12px 28px;
+}
+
+.am-settings-pane-title {
+  font-size: 20px;
   font-weight: 700;
   color: var(--spice-text);
 }
 
-.am-settings-heading:first-child {
-  margin-top: 2px;
+.am-settings-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--am-fill-hover);
+  cursor: pointer;
+  transition: transform var(--am-dur) var(--am-ease);
+}
+
+.am-settings-close::before {
+  width: 12px;
+  height: 12px;
+  background-color: var(--spice-subtext);
+}
+
+.am-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 24px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--am-track) transparent;
 }
 
 .am-settings-group {
-  padding: 0 14px;
-  border-radius: 10px;
+  padding: 0 16px;
+  border-radius: var(--am-radius-md);
   background-color: var(--am-lcd-bg);
   box-shadow: inset 0 0 0 1px var(--am-hairline);
+}
+
+.am-settings-group[hidden] {
+  display: none;
 }
 
 .am-settings-row {
@@ -1138,7 +1290,8 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 11px 0;
+  min-height: 52px;
+  padding: 12px 0;
   box-shadow: inset 0 -1px 0 var(--am-hairline);
 }
 
@@ -1197,6 +1350,8 @@ body,
 .am-switch:active,
 .am-segmented button:active,
 .am-swatch:active,
+.am-settings-tab:active,
+.am-settings-close:active,
 .am-settings-reset:active {
   transform: scale(var(--am-press));
 }
@@ -1204,6 +1359,8 @@ body,
 .am-switch:focus-visible,
 .am-segmented button:focus-visible,
 .am-swatch:focus-visible,
+.am-settings-tab:focus-visible,
+.am-settings-close:focus-visible,
 .am-settings-reset:focus-visible,
 .am-slider input:focus-visible {
   outline: 2px solid var(--am-accent);
@@ -1317,8 +1474,9 @@ body,
 }
 
 .am-settings-reset {
-  align-self: center;
-  margin-top: 18px;
+  flex: none;
+  align-self: stretch;
+  margin-top: 12px;
   padding: 6px 16px;
   border: 0;
   border-radius: var(--am-radius-pill);
@@ -1889,6 +2047,11 @@ button.am-lyrics-line:hover {
 
   :root:not([data-am-animations="false"]) .GenericModal {
     animation: am-pop-in 0.32s var(--am-ease);
+  }
+
+  /* Settings: the opened tab's rows fade in. */
+  :root:not([data-am-animations="false"]) .am-settings-group {
+    animation: am-fade-in 0.2s var(--am-ease);
   }
 
   /* The pinned page bar fades in instead of snapping. */
